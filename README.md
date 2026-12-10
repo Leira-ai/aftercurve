@@ -1,0 +1,158 @@
+# Aftercurve
+
+**Lock the promise before the token exists.**
+
+Aftercurve is a launchpad for GIWA Sepolia (chain 91342), built with the
+Ammora SDK 0.4.2. The creator locks a Graduation Covenant into an immutable
+Ammora Config before the token is born: how graduated LP is permanently
+locked, vested or left unlocked, how the team allocation unlocks after
+graduation, who receives creator and partner fees, and where leftover goes.
+Buyers read that promise on the curve, then watch migration execute it.
+
+Live: https://leira-ai.github.io/aftercurve/
+
+## Why this exists
+
+Most launchpad tokens die within days, and the moment that decides whether a
+token lives is graduation and the weeks after it. Before launch a creator
+wants to look committed. After graduation the incentives flip: pull
+liquidity, sell the allocation, stop showing up. Buyers know this and
+discount every launch. The covenant moves the important decisions to the
+only moment the creator is still willing to bind themselves, before the
+token exists, and writes them into contracts.
+
+## The flow
+
+1. **Write the covenant.** In the studio the creator sets supply, curve sale
+   share, team vesting escrow, LP distribution (permanent lock, vesting,
+   unlocked, split between creator and treasury), fee split and migration
+   fee. The SDK portable builder derives curve reserves, graduation
+   threshold and destination liquidity so they reconcile exactly, and the
+   SDK validator checks the whole Config before anything is signed.
+2. **Launch.** Registering the Config and creating the token and curve is
+   one transaction. The covenant is immutable from that block. The same
+   Config can be reused for a later launch.
+3. **Trade the curve.** Anyone buys and sells with fresh quotes, exact
+   approvals, a 1 percent slippage floor and fill classification. The
+   covenant facts are read back from the Config and shown next to the trade
+   buttons, with explorer links.
+4. **Close the curve.** The final buy is classified before signing. Only a
+   graduation-boundary fill may partially fill: the curve consumes what it
+   needs and refunds the rest.
+5. **Migrate.** A separate permissionless transaction executes the covenant:
+   the canonical pool is created, LP positions are distributed and locked or
+   vested as promised, and the team vesting escrow is created for the
+   creator.
+6. **Claim what the covenant assigned.** Creator and partner fees are
+   claimed separately from the FeeVault. Vesting is read and claimed in the
+   vesting center, for both the graduation escrow and separate team locks
+   funded from a wallet balance.
+
+## Honest limits
+
+- Testnet only. No real funds.
+- Post-graduation pool state is readable in the app, but swapping in the
+  graduated pool is not offered. SDK 0.4.2 refuses the auto-route
+  concentrated factory `0x9eBD78f3839996014238728b4c9C2f2A4e6759Cb` as
+  unsupported on chain 91342, verified against our own graduated pool.
+  Aftercurve stops honestly at graduation rather than routing around its
+  own SDK. When Ammora publishes a reviewed catalog entry for that factory,
+  the pool room opens.
+- Compounding fee is fixed at 0 in concentrated graduation. The SDK
+  validator rejects any other value, so no compounding loop is promised.
+  Treasury compounding today means claiming partner fees to the treasury.
+- The covenant binds what contracts can bind: Config, LP lock and vesting,
+  team escrow, fee recipients. It cannot promise a price or a creator who
+  stays active. Badges show on-chain facts, not a trust score.
+- Demo vesting schedules run in minutes so they can be witnessed. A mainnet
+  creator would choose days to months in the same fields, and buyers would
+  see exactly that.
+- Small curves fill fast. Our proof token was filled to 99 percent of its
+  threshold by third parties before our own proof buy landed, so the proof
+  closed the curve with the final buy instead. That is recorded in
+  `scripts/proof.json`, not hidden.
+- The public GIWA RPC is rate limited and sometimes lags. Reads are
+  chunked, retried with delay, and only successful results are cached. The
+  Ammora Data API timed out in our probes and is not used.
+
+## Contracts (GIWA Sepolia, auto-route V4 generation)
+
+| Component | Address |
+| --- | --- |
+| LaunchFactory V4 | `0x35353a2Dab7426EcCAe6f5FB267702a542ab68fA` |
+| ConfigRegistry | `0x6d043014972b87406C4757a5f2d655A24e0b0aF9` |
+| FeePolicy | `0x17B44C14F640fD429740FA3220f47a567c62725C` |
+| FeeVault | `0x414Be4a093fDFd7292dCa95C4D6fdD3905Ee6800` |
+| Graduation adapter | `0xF1A0f23036Aae88EEcecd1D9205Dd78c388fe263` |
+| Concentrated factory (graduated pools) | `0x9eBD78f3839996014238728b4c9C2f2A4e6759Cb` |
+| Concentrated position manager | `0x089163706d9956d7baeCeDF4eAb4aD6CcE7Ca2D6` |
+| TokenLock factory | `0x191E814b1f4a6A66377775477671E7890c9Da799` |
+| WETH | `0x4200000000000000000000000000000000000006` |
+
+Config 6 in the registry is quarantined by the official guide and is never
+used. Covenant Configs are authored through `buildPortableAmmoraV4Config`
+plus `planAmmoraLaunchVesting`, because locked base vesting only reconciles
+when the migration base threshold is derived with the destination liquidity.
+
+## Verified end-to-end run (11 Dec 2026, burner wallets, testnet)
+
+Full machine-readable proof: [`scripts/proof.json`](scripts/proof.json).
+Explorer: https://sepolia-explorer.giwa.io
+
+- Covenant preview: graduation threshold 0.02 WETH, migration base reserve
+  1,250,000 tokens, team vesting escrow 1,000,000 tokens (5 percent of
+  20,000,000 supply), LP 60 percent permanent lock, 35 percent vesting,
+  5 percent unlocked to treasury.
+- Launch ACURVE token `0xdFD5CD0ED1C30FD81768863de2dDeB1CccD63AEc`, curve
+  `0x7dDDFD949Bf97DE4f06d92ac363e99b1Fe188e35`, Config 186,
+  tx `0xcc6be9e3b55ebdf2135258695c3e4c4e4d0f00cc13611ea80e7bc7a3dc0db929`
+- Third parties filled the curve to 0.0198 of 0.02 WETH before the proof
+  buy. Final buy classified `graduation-boundary`: consumed
+  202020202020204 raw WETH, refundable 24797979797979796 raw,
+  tx `0x2174ab8b142d18a03ca94e8dbe05dade94d7623a5257bcc4082242369f49f5a2`
+- Migration executed the covenant, canonical pool
+  `0x88F80A61F0663d89E776ef565Ea3709695f57352`, reserves 1,247,500 ACURVE
+  and 0.00499 WETH, pool fee 100 bps,
+  tx `0xc7f57c6e9281b5a974b3c27ad90f0c729a9946dfd653dea0bbe7ca631209abb1`
+- ARL quote on that pool fails in SDK 0.4.2 with the unsupported factory
+  message above. Recorded in proof as `arlQuoteVerifiedError`.
+- Team vesting escrow `0x4f61B4c08caf37B69B11db9522Afca632823f09d`,
+  1,000,000 tokens. Cliff claim of 100,000 tokens by the creator,
+  tx `0x211a823600ebbeb4adc05ae9a3e38e01b213d5692c25998c40e8accb3b6c6fb0`
+- Creator fee claim 180808080808081 raw WETH,
+  tx `0x6c0e3f6136b1d170ee09b3a3e79c22a525ebd7adcf0b3a066ac2b06033b94b79`
+- Treasury partner fee claim 80808080808082 raw WETH,
+  tx `0x88f7e37bac9f756e862d3549733142d1e543e2e3e43c2b932dd60835d0e50850`
+- Separate team lock `0x42819B81fcc64189ED00F3E0509c9F9cc3Ddd7b9`, 1,000
+  tokens funded by the creator, cliff claim of 100 tokens by the treasury,
+  tx `0x71c8f5276d928b76241270f73f07d7ef7b7b6be66a93741c028d4bb7501ca334`
+
+## Run it
+
+```bash
+npm install
+npm run dev     # local development
+npm run build   # production build into dist/
+```
+
+Node 24, React, Vite, TypeScript, `viem`, and `@ammora-protocol/sdk` pinned
+to exactly `0.4.2`. No backend, no keys in the frontend: the visitor wallet
+signs everything.
+
+Reproduce the proof with your own burner wallets (keys are generated into a
+mode-600 file outside the repo and never printed):
+
+```bash
+node scripts/e2e.mjs init   # prints burner addresses to fund with testnet ETH
+node scripts/e2e.mjs run    # covenant launch, final buy, migrate, vesting, fees
+```
+
+## Architecture
+
+- `src/chain.ts`: chain, deployment addresses from the SDK catalog, public
+  client with RPC discipline, wallet connect, simulate-then-send.
+- `src/covenant.ts`: covenant input, presets, portable Config builder and
+  covenant facts read back from an on-chain Config.
+- `src/App.tsx`: discovery with covenant badges, studio, token room,
+  graduation cockpit, vesting center, fee center, portfolio and receipts.
+- `scripts/e2e.mjs`: the burner-wallet end-to-end proof above.
