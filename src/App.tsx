@@ -93,7 +93,8 @@ export default function App() {
         await sleep(300);
       }
       found = found.slice(-24).reverse();
-      for (const l of found.slice(0, 12)) {
+      if (found.length) setLaunches([...found]);
+      const enrichOne = async (l: Launch) => {
         try {
           l.name = await publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'name' });
           l.symbol = await publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'symbol' });
@@ -108,7 +109,11 @@ export default function App() {
             l.facts = { ...f, lockedTotal: f.lockedTotal.toString() };
           }
         } catch { /* keep address-only row */ }
-        await sleep(150);
+      };
+      const queue = found.slice(0, 12);
+      for (let i = 0; i < queue.length; i += 4) {
+        await Promise.all(queue.slice(i, i + 4).map(enrichOne));
+        setLaunches([...found]);
       }
       if (found.length) { setLaunches(found); save('launches', found); }
     } catch (e) { fail(e); } finally { setDiscovering(false); }
