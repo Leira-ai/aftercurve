@@ -322,3 +322,5 @@
 :root[data-style="prisma"] .dot:after{content:"";position:absolute;inset:-17px}
 :root[data-style="prisma"] .faq summary{min-height:44px}
 @media(max-width:560px){:root[data-style="prisma"] .featured{min-height:286px}}
+:root[data-style="prisma"] ::placeholder{color:#a9b7d9;opacity:1}
+:root[data-style="prisma"][data-theme="light"] ::placeholder{color:#47557a;opacity:1}
