@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   erc20Abi, formatEther, formatUnits, isAddress, parseEther, parseUnits,
   encodeFunctionData, decodeEventLog, type Address, type Hex,
@@ -158,6 +159,23 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'new' | 'progress' | 'score'>('new');
   const [copiedKey, setCopiedKey] = useState('');
+  const [toast, setToast] = useState('');
+  const [slide, setSlide] = useState(0);
+  const [slideDir, setSlideDir] = useState(1);
+    const [scrollPct, setScrollPct] = useState(0);
+  const [showTop, setShowTop] = useState(false);
+  const scoreDialogRef = useRef<HTMLDialogElement>(null);
+  const touchXRef = useRef<number | null>(null);
+  const showToast = (msg: string) => setToast(msg);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3400); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(t.tagName)) { e.preventDefault(); document.getElementById('launchSearch')?.focus(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [watch, setWatch] = useState<string[]>(() => load('watch', []));
   const [selected, setSelected] = useState<Launch | null>(() => fromLink());
   const [tokenMeta, setTokenMeta] = useState<{ name?: string; symbol?: string; decimals?: number }>({});
@@ -261,7 +279,7 @@ export default function App() {
   const copyCovenantLink = async (l: Launch) => {
     const ok = await copyText(covenantUrlFor(l));
     setCopiedKey(ok ? `link:${l.curve}` : '');
-    if (ok) say(`Public Covenant link copied for ${l.symbol || short(l.token)}. It opens this token signed out, no wallet needed.`);
+    if (ok) { say(`Public Covenant link copied for ${l.symbol || short(l.token)}. It opens this token signed out, no wallet needed.`); showToast('Covenant link copied. It opens signed out.'); }
   };
 
   const refreshCurve = useCallback(async (l: Launch) => {
@@ -548,16 +566,54 @@ export default function App() {
     const text = board?.nextUnlock
       ? unlockReminderText({ name: lockMatchesSelected ? displayName : 'Token lock', symbol: boardSymbol || 'TOKEN', amountText: fmtRaw(board.nextUnlock.amount), unlockTimeSec: board.nextUnlock.time, url: boardUrl })
       : `Aftercurve: ${boardSymbol || 'token'} vesting ${board && board.claimable > 0n ? `has ${fmtRaw(board.claimable)} claimable now` : 'has no future unlock scheduled'}. Covenant: ${boardUrl}`;
-    if (await copyText(text)) { setCopiedKey('reminder'); say('Unlock reminder copied. Paste it anywhere.'); }
+    if (await copyText(text)) { setCopiedKey('reminder'); say('Unlock reminder copied. Paste it anywhere.'); showToast('Unlock reminder copied.'); }
   };
 
-  const featured = [...launches].filter((l) => l.facts?.hasCovenant).sort((a, b) => covenantScore(b.facts).score - covenantScore(a.facts).score)[0] || launches[0] || { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true } };
+  const demoLaunch: Launch = { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true } };
+  const featuredList = (() => {
+    const withCov = [...launches].filter((l) => l.facts?.hasCovenant).sort((a, b) => covenantScore(b.facts).score - covenantScore(a.facts).score).slice(0, 5);
+    return withCov.length ? withCov : launches.length ? launches.slice(0, 5) : [demoLaunch];
+  })();
+  const slideIdx = ((slide % featuredList.length) + featuredList.length) % featuredList.length;
+  const featured = featuredList[slideIdx];
+  const moveSlide = (d: number) => { setSlideDir(d); setSlide((v) => v + d); };
+  useEffect(() => {
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      setScrollPct(max > 0 ? Math.min(100, (window.scrollY / max) * 100) : 0);
+      setShowTop(window.scrollY > 640);
+      document.documentElement.style.setProperty('--scrollY', String(Math.min(window.scrollY, 600)));
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => {
+    const els = Array.from(document.querySelectorAll('.reveal:not(.inView)'));
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { els.forEach((e) => e.classList.add('inView')); return; }
+    const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('inView'); io.unobserve(e.target); } }), { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, [view, launches.length, filtered.length]);
   const compareLaunches = compare.map((c) => launches.find((l) => l.curve === c)).filter(Boolean) as Launch[];
   const creatorRecord = displayCreator ? analytics.rows.find((r) => r.creator.toLowerCase() === String(displayCreator).toLowerCase()) : undefined;
-  const go = (v: View) => { setView(v); window.scrollTo({ top: 0 }); };
+  const VIEW_ORDER: View[] = ['discover', 'create', 'token', 'unlocks', 'portfolio'];
+  const scrollMem = useRef<Partial<Record<View, number>>>({});
+  const go = (v: View) => {
+    scrollMem.current[view] = window.scrollY;
+    if (v === view) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    document.documentElement.dataset.navDir = VIEW_ORDER.indexOf(v) > VIEW_ORDER.indexOf(view) ? 'forward' : 'back';
+    const apply = () => flushSync(() => setView(v));
+    const doc = document as any;
+    if (doc.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) doc.startViewTransition(apply);
+    else apply();
+    window.scrollTo({ top: v === 'discover' ? (scrollMem.current.discover ?? 0) : 0 });
+  };
 
   return (
     <div className="page">
+      <a className="skipLink" href="#main">Skip to content</a>
+      <div className="scrollProgress" aria-hidden="true"><span style={{ width: `${scrollPct}%` }} /></div>
       <header className="top">
         <div className="brand"><span className="curveMark" aria-hidden="true" /> Aftercurve</div>
         <nav className="nav" aria-label="Main">
@@ -566,7 +622,7 @@ export default function App() {
           ))}
         </nav>
         <div className="topmeta">
-          <span>GIWA Sepolia · 91342{block ? ` · block ${Number(block).toLocaleString('en-US')}` : ''}</span>
+          <span className="netPill" data-tip="Testnet only. No real funds."><span className="netDot" aria-hidden="true" />GIWA Sepolia · 91342{block ? ` · block ${Number(block).toLocaleString('en-US')}` : ''}</span>
           <button className="btn ghost themeToggle" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}><span className="themeIcon" aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>{theme === 'dark' ? 'Light' : 'Dark'}</button>
           <button className="btn ghost" onClick={connect} disabled={!!busy}>{account ? short(account) : 'Connect wallet'}</button>
         </div>
@@ -581,21 +637,38 @@ export default function App() {
         </div>
         <HeroCurve />
         <div className="heroSearch">
-          <input aria-label="Search launches" placeholder="Search token, symbol, creator, or Config" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <span className="searchWrap"><input id="launchSearch" aria-label="Search launches" placeholder="Search token, symbol, creator, or Config" value={query} onChange={(e) => setQuery(e.target.value)} />{query ? <button className="clearSearch" aria-label="Clear search" onClick={() => setQuery('')}>×</button> : <kbd className="searchKbd" aria-hidden="true">/</kbd>}</span>
           <button className="btn primary" onClick={() => go('create')}>Create a covenant</button>
         </div>
-        {featured && (
-          <div className="featured">
+        <div className="carousel reveal" role="region" aria-roledescription="carousel" aria-label="Featured covenants"
+          onKeyDown={(e) => { if (e.key === 'ArrowRight') moveSlide(1); if (e.key === 'ArrowLeft') moveSlide(-1); }}
+          onTouchStart={(e) => { touchXRef.current = e.touches[0].clientX; }}
+          onTouchEnd={(e) => { const x0 = touchXRef.current; touchXRef.current = null; if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 44) moveSlide(dx < 0 ? 1 : -1); }}
+          tabIndex={0}>
+          <div className="featured" key={featured.curve + slideIdx} data-dir={slideDir}>
             <div>
-              <p className="kicker">Featured covenant</p>
+              <p className="kicker">Featured covenant {featuredList.length > 1 ? `${slideIdx + 1} of ${featuredList.length}` : ''}</p>
               <h2>{featured.symbol || short(featured.token)} <span className="sub">{featured.name || ''} · Config {featured.configId} · {featured.status !== undefined ? STATUS[featured.status] : 'status unread'}</span></h2>
               {featured.facts?.hasCovenant && <p className="sub">Covenant Score {covenantScore(featured.facts).score}/100 · LP locked {fmt(featured.facts.lpLockedPct)}% · LP vesting {fmt(featured.facts.lpVestingPct)}% · team locked {fmt(featured.facts.lockedPctOfSupply)}%</p>}
+              {featured.progressBps !== undefined && featured.status !== 3 && <Progress pct={featured.progressBps / 100} label="Featured graduation progress" />}
             </div>
-            {featured.facts?.hasCovenant && <ScoreRing score={covenantScore(featured.facts).score} />}
-            <button className="btn" onClick={() => selectLaunch(featured)}>Read its covenant</button>
+            {featured.facts?.hasCovenant && <span data-tip="Transparent score from on-chain Config facts. Not a safety claim."><ScoreRing score={covenantScore(featured.facts).score} /></span>}
+            <div className="featuredActions">
+              <button className="btn" onClick={() => selectLaunch(featured)}>Read its covenant</button>
+              <button className="btn tiny ghost" onClick={() => scoreDialogRef.current?.showModal()}>How the score works</button>
+            </div>
           </div>
-        )}
-        <div className="timeline">
+          {featuredList.length > 1 && (
+            <div className="carouselBar">
+              <button className="btn tiny ghost" aria-label="Previous featured covenant" onClick={() => moveSlide(-1)}>← Prev</button>
+              <span className="dots" role="tablist" aria-label="Choose featured covenant">
+                {featuredList.map((l, i) => <button key={l.curve} role="tab" aria-selected={i === slideIdx} aria-label={`Featured ${i + 1}: ${l.symbol || short(l.token)}`} className={`dot ${i === slideIdx ? 'active' : ''}`} onClick={() => { setSlideDir(i > slideIdx ? 1 : -1); setSlide(i); }} />)}
+              </span>
+              <button className="btn tiny ghost" aria-label="Next featured covenant" onClick={() => moveSlide(1)}>Next →</button>
+            </div>
+          )}
+        </div>
+        <div className="timeline reveal">
           {['Write the covenant', 'Read it before trading', 'Watch graduation execute it'].map((s, i) => (
             <div className="tstep" key={s}><b>{i + 1}</b><span>{s}</span></div>
           ))}
@@ -603,12 +676,12 @@ export default function App() {
       </section>
       )}
 
-      {error && <div className="error" role="alert">{error}</div>}
-      {busy && <div className="busy">{busy}…</div>}
+      {error && <div className="error" role="alert"><span>{error}</span><button className="btn tiny ghost" onClick={() => setError('')}>Dismiss</button></div>}
+      {busy && <div className="busy" role="status"><span className="spinner" aria-hidden="true" />{busy}…</div>}
 
-      <main className="grid viewEnter" key={view}>
+      <main id="main" className="grid viewEnter" key={view}>
         {view === 'discover' && (<>
-        <section className="card span2" id="discover">
+        <section className="card span2 reveal" id="discover">
           <h2>Discover launches, read their covenants</h2>
           <p className="sub">Live from LaunchFactory events in 10,000-block chunks, enriched with curve state and the immutable Config behind each launch. No indexer, no sample data. {discovering ? 'Reading chain…' : ''}</p>
           <div className="row">
@@ -621,7 +694,7 @@ export default function App() {
           <div className="launches">
             {discovering && !filtered.length && [0,1,2,3].map((i) => <div key={i} className="launch skeleton" aria-hidden="true"><span className="skLine w40" /><span className="skLine w80" /><span className="skLine w60" /></div>)}
             {filtered.map((l) => (
-              <div key={l.curve} className={`launch ${selected?.curve === l.curve ? 'active' : ''}`}>
+              <div key={l.curve} className={`launch reveal ${selected?.curve === l.curve ? 'active' : ''}`}>
                 <button className="launchMain" onClick={() => selectLaunch(l)}>
                   <b>{l.symbol || short(l.token)}</b><span>{l.name || 'Token'} · Config {l.configId}</span>
                   <span>{l.status !== undefined ? STATUS[l.status] : 'Status unread'}{l.progressBps !== undefined && l.status !== 3 ? ` · graduation ${(l.progressBps / 100).toFixed(1)}%` : ''}</span>
@@ -660,10 +733,19 @@ export default function App() {
             </div>
           )}
         </section>
+        <section className="card span2 reveal faqCard">
+          <h2>Questions judges ask</h2>
+          {[['What exactly is locked before launch?', 'LP permanent lock and vesting shares, team vesting escrow, fee recipients and fee rates, all inside the immutable Ammora Config. The token is born pointing at that Config, so the promise cannot be edited afterwards.'],
+            ['Is Covenant Score a safety claim?', 'No. It is a transparent reading of on-chain Config facts with published weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. A high score means a stronger lock, not a safe token.'],
+            ['What happens at graduation?', 'The final buy is classified before signing, migration executes the covenant, LP is distributed as promised, and the team escrow is created. Aftercurve shows each step from chain state in the graduation cockpit.'],
+            ['Why is pool swapping not offered?', 'SDK 0.4.2 refuses the concentrated factory auto-route as unsupported on chain 91342. Aftercurve stops honestly at graduation instead of routing around its own SDK.']].map(([q, a]) => (
+            <details key={q} className="faq"><summary>{q}</summary><p className="sub">{a}</p></details>
+          ))}
+        </section>
 
         </>)}
         {view === 'create' && (
-        <section className="card span2" id="studio">
+        <section className="card span2 reveal" id="studio">
           <h2>Covenant studio</h2>
           <p className="sub">One decision here flows through the token's whole life. The SDK portable builder derives curve reserves, graduation threshold and destination liquidity so they reconcile exactly, then the SDK validator checks the whole Config. Price path is fixed and disclosed: 0.000000001 WETH per token at launch, 0.000000004 at graduation.</p>
           <div className="wizard" role="tablist" aria-label="Create steps">
@@ -700,7 +782,7 @@ export default function App() {
             {createStep === 2 && (<div>
               <h3>Where graduated LP goes (%)</h3>
               {([['partnerLocked', 'Treasury, permanent lock'], ['creatorLocked', 'Creator, permanent lock'], ['partnerVesting', 'Treasury, vesting'], ['creatorVesting', 'Creator, vesting'], ['partnerUnlocked', 'Treasury, unlocked']] as const).map(([k, label]) => (
-                <label className="field" key={k}>{label}<input inputMode="decimal" value={cov.lp[k]} onChange={(e) => setLp(k, Number(e.target.value) || 0)} /></label>
+                <label className="field" key={k}>{label}<span className="sliderRow"><input type="range" min={0} max={100} step={1} value={cov.lp[k]} aria-label={`${label} percent`} onChange={(e) => setLp(k, Number(e.target.value))} /><input className="sliderNum" inputMode="decimal" value={cov.lp[k]} onChange={(e) => setLp(k, Number(e.target.value) || 0)} /></span></label>
               ))}
               <div className="row3">
                 <label className="field">LP vest periods<input inputMode="numeric" value={cov.lpVestPeriods} onChange={(e) => setCovField('lpVestPeriods', Number(e.target.value) || 0)} /></label>
@@ -750,7 +832,8 @@ export default function App() {
 
         )}
         {view === 'token' && (<>
-        <section className="card span2" id="token">
+        <section className="card span2 reveal" id="token">
+          <nav className="breadcrumb" aria-label="Breadcrumb"><button className="crumb" onClick={() => go('discover')}>Discover</button><span aria-hidden="true">/</span><span aria-current="page">{displaySymbol || 'Token'} covenant</span></nav>
           <h2>Token room</h2>
           {selected ? (
             <>
@@ -768,7 +851,7 @@ export default function App() {
                   <div className="scoreRow"><ScoreRing score={covenantScore(facts).score} /><p className="logline"><b>Covenant Score, {covenantScore(facts).grade}.</b> Transparent weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. On-chain facts only, not a safety claim.</p></div>
                   {covenantScore(facts).flags.length > 0 && <p className="logline bad">Flags: {covenantScore(facts).flags.join('; ')}</p>}
                   <div className="row tight">
-                    <button className="btn tiny ghost" onClick={async () => { if (await copyText(covenantSummary(displayName, displaySymbol, selected.configId, facts))) setCopiedKey('card'); }}>{copiedKey === 'card' ? 'Covenant card copied' : 'Copy covenant card'}</button>
+                    <button className="btn tiny ghost" onClick={async () => { if (await copyText(covenantSummary(displayName, displaySymbol, selected.configId, facts))) { setCopiedKey('card'); showToast('Covenant card copied.'); } }}>{copiedKey === 'card' ? 'Covenant card copied' : 'Copy covenant card'}</button>
                     <button className="btn tiny ghost" onClick={() => copyCovenantLink(selected)}>{copiedKey === `link:${selected.curve}` ? 'Covenant link copied' : 'Copy Covenant link'}</button>
                   </div>
                 </div>
@@ -808,7 +891,7 @@ export default function App() {
           ) : <EmptyCurve text="Launch a token in the studio, or pick a live launch in Discover. The covenant travels with the token into this room." />}
         </section>
 
-        <section className="card span2" id="graduation">
+        <section className="card span2 reveal" id="graduation">
           <h2>Graduation cockpit</h2>
           {selected && curveState ? (
             <>
@@ -843,7 +926,7 @@ export default function App() {
 
         </>)}
         {view === 'unlocks' && (
-        <section className="card span2" id="vesting">
+        <section className="card span2 reveal" id="vesting">
           <h2>Vesting center</h2>
           <p className="sub">Two kinds of lock live here. The covenant escrow is created by the graduation adapter for the creator. A separate team lock is funded from your own token balance. Both are Ammora TokenLock contracts, read and claimed without an indexer.</p>
           {selected && facts && !lockState && (
@@ -903,7 +986,7 @@ export default function App() {
 
         )}
         {view === 'portfolio' && (<>
-        <section className="card" id="fees">
+        <section className="card reveal" id="fees">
           <h2>Fee center</h2>
           <p className="sub">Creator and partner fees accrue in the Ammora FeeVault to different addresses, exactly as the covenant split them. Connect the wallet that earned them to claim. A delegate can trigger a claim but cannot redirect the payout.</p>
           {claimable ? claimable.map((r: any) => (
@@ -918,7 +1001,7 @@ export default function App() {
           <p className="sub">Treasury compounding, honestly: claim partner fees to the treasury, then the treasury decides. No automatic loop is promised while graduated pool trading is unsupported in the SDK catalog.</p>
         </section>
 
-        <section className="card" id="portfolio">
+        <section className="card reveal" id="portfolio">
           <h2>Portfolio</h2>
           {account ? (
             <>
@@ -938,9 +1021,42 @@ export default function App() {
       </main>
 
       <footer>
-        <p>Aftercurve v0.5.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2, auto-route V4 generation · LaunchFactory <a href={addrUrl(FACTORY)} target="_blank" rel="noreferrer">{short(FACTORY)}</a> · ConfigRegistry <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">{short(REGISTRY)}</a> · TokenLock factory <a href={addrUrl(giwaSepoliaTokenLockDeployment.factory)} target="_blank" rel="noreferrer">{short(giwaSepoliaTokenLockDeployment.factory)}</a></p>
-        <p>Built for mainnet shape, proven on testnet: the same covenant studio becomes the reason a serious creator launches here when Ammora reaches GIWA mainnet. No mainnet date is claimed. Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
+        <div className="footerGrid">
+          <div>
+            <p className="brand footerBrand"><span className="curveMark" aria-hidden="true" /> Aftercurve</p>
+            <p>Lock the graduation promise before the token exists. Built for mainnet shape, proven on GIWA Sepolia testnet. No mainnet date is claimed.</p>
+          </div>
+          <nav aria-label="Footer">
+            <h3>Explore</h3>
+            {([['discover', 'Discover'], ['create', 'Create'], ['token', 'Token'], ['unlocks', 'Unlocks'], ['portfolio', 'Portfolio']] as [View, string][]).map(([v, label]) => <button key={v} className="footerLink" onClick={() => go(v)}>{label}</button>)}
+          </nav>
+          <div>
+            <h3>Contracts</h3>
+            <p>LaunchFactory <a href={addrUrl(FACTORY)} target="_blank" rel="noreferrer">{short(FACTORY)}</a></p>
+            <p>ConfigRegistry <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">{short(REGISTRY)}</a></p>
+            <p>TokenLock factory <a href={addrUrl(giwaSepoliaTokenLockDeployment.factory)} target="_blank" rel="noreferrer">{short(giwaSepoliaTokenLockDeployment.factory)}</a></p>
+          </div>
+          <div>
+            <h3>Honesty</h3>
+            <p>Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
+          </div>
+        </div>
+        <p className="footerMeta">Aftercurve v0.6.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
       </footer>
+      <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
+        <h2 id="scoreModalTitle">How Covenant Score works</h2>
+        <p className="sub">Four published weights over immutable Config facts. Nothing off-chain, nothing estimated.</p>
+        <ul className="scoreWeights">
+          <li><b>LP permanent lock</b><span>40 points</span></li>
+          <li><b>LP vesting</b><span>20 points</span></li>
+          <li><b>Team escrow</b><span>20 points</span></li>
+          <li><b>Fee restraint</b><span>20 points</span></li>
+        </ul>
+        <p className="sub">Flags call out unlocked LP, thin escrow, or heavy fees. A high score means a stronger lock, never a safe token.</p>
+        <form method="dialog"><button className="btn primary">Got it</button></form>
+      </dialog>
+      {toast && <div className="toast" role="status" aria-live="polite"><span className="toastSeal" aria-hidden="true">✓</span>{toast}</div>}
+      {showTop && <button className="backTop" aria-label="Back to top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>↑ Top</button>}
     </div>
   );
 }

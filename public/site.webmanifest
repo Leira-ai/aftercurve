@@ -1,0 +1,17 @@
+{
+  "name": "Aftercurve",
+  "short_name": "Aftercurve",
+  "description": "Lock the graduation promise before the token exists.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f3ea",
+  "theme_color": "#0e5a4d",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

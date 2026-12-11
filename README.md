@@ -240,3 +240,18 @@ loading, illustrated empty states, page transitions, and button and
 theme microinteractions. Pure CSS and inline SVG, no animation library.
 All motion respects prefers-reduced-motion, and every decoration reads
 in light and dark mode.
+
+## v0.6.0 styling system
+
+A full website styling inventory (56 categories, from typography and
+tokens to carousel, scroll, page transitions, modal, toast, tooltip,
+favicon and OG, 404, print, and reduced motion) was researched first,
+then the relevant layer applied: a manual featured-covenant carousel
+with buttons, dots, keyboard arrows and touch swipe and no autoplay,
+themed scrollbar with scroll progress, reveal on scroll, back to top,
+direction-aware View Transitions between the five views with Discover
+scroll restore, score modal, toast feedback, tooltips, FAQ accordion,
+LP sliders in the covenant studio, breadcrumb, skip link, search clear
+and slash shortcut, richer footer, favicon, web manifest, OG image,
+styled 404, and print styles. Pure CSS and inline SVG, no animation
+library. All motion respects prefers-reduced-motion.
