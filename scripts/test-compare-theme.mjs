@@ -7,7 +7,7 @@ assert.deepEqual(toggleCompare(['a'], 'b'), ['a', 'b']);
 assert.deepEqual(toggleCompare(['a', 'b'], 'c'), ['b', 'c']);
 assert.deepEqual(toggleCompare(['a', 'b'], 'a'), ['b']);
 
-const strong = { curve: 'a', status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true } };
+const strong = { curve: 'a', status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true, lpVestingDays: 90, teamVestingDays: 90 } };
 const bare = { curve: 'b', status: 1, progressBps: 2500 };
 const rows = compareRows([strong, bare]);
 assert.equal(rows.length, 10);

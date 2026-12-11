@@ -145,7 +145,7 @@ export function promiseStatuses(input: {
       'Fees accrue to the Config recipients once trading starts.'));
   } else if (due.length) {
     rows.push(row('feeClaim', 'Fee claim', 'active',
-      due.map((r) => `${r.label} has fees claimable`).join('; ') + '. Amounts are on the Fees and wallet page.'));
+      due.map((r) => r.label === 'you' ? 'you have fees claimable' : `the ${r.label} has fees claimable`).join('; ') + '. Amounts are on the Fees and wallet page.'));
   } else if (claimable) {
     rows.push(row('feeClaim', 'Fee claim', 'active',
       'Fee vault read: nothing claimable for the checked wallets yet.'));

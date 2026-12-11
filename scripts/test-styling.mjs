@@ -7,7 +7,7 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 let fail = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok' : 'FAIL'} ${name}`); if (!ok) fail++; };
 
-check('version 0.11.0', pkg.version === '0.11.0');
+check('version 0.12.0', pkg.version === '0.12.0');
 check('carousel region with roledescription', app.includes('aria-roledescription="carousel"'));
 check('carousel keyboard arrows', app.includes("e.key === 'ArrowRight'") && app.includes("e.key === 'ArrowLeft'"));
 check('carousel scroll snap rail', css.includes('scroll-snap-type:x mandatory'));
@@ -34,12 +34,19 @@ check('reduced motion block', css.includes('@media(prefers-reduced-motion:reduce
 check('favicon and manifest', idx.includes('favicon.svg') && idx.includes('site.webmanifest'));
 check('og image large card', idx.includes('og.png') && idx.includes('summary_large_image'));
 check('theme color both modes', (idx.match(/theme-color/g) || []).length >= 2);
-check('footer grid', app.includes('footerGrid') && app.includes('v0.11.0'));
+check('footer grid', app.includes('footerGrid') && app.includes('v0.12.0'));
 check('plain hero launchpad', app.includes('Token launchpad') && app.includes('no real money'));
 check('score label attached', app.includes('higher means more is locked'));
 check('human status labels', app.includes('Selling on launch curve') && app.includes('Pool open'));
 check('no raw symbol fallback', app.includes('Token name still reading'));
 check('toast live region permanent', app.includes('toastLive'));
 check('accounts changed listener', app.includes('accountsChanged') && app.includes('chainChanged'));
+check('theme toggle icon only', app.includes('themeToggle') && !app.includes("{theme === 'dark' ? 'Light' : 'Dark'}") && app.includes('aria-label={`Switch to'));
+check('chart purpose plain', app.includes('What this shows: the line is the price'));
+check('log scale declared', app.includes('log scale'));
+check('alloc legend', app.includes('allocLegend') && app.includes('Locked for good'));
+check('alloc exact flex none', css.includes('.alloc{flex:none'));
+check('wallet panel', app.includes('walletPanel') && app.includes('Disconnect in this app'));
+check('create name empty', app.includes("useState('')") && !app.includes("useState('Aftercurve')"));
 if (fail) { console.error(`${fail} styling checks failed`); process.exit(1); }
 console.log('styling checks passed');

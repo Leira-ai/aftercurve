@@ -17,6 +17,14 @@
 <meta property="og:image:width" content="1200"/>
 <meta property="og:image:height" content="630"/>
 <meta name="twitter:card" content="summary_large_image"/>
+<script>/* Style and theme before first paint: no layout shift, no wrong-theme flash. */
+(function(){try{var q=new URLSearchParams(location.search).get('style');
+var style=(q==='konsol'||q==='lembar'||q==='prisma')?q:'prisma';
+document.documentElement.dataset.style=style;
+var saved=null;try{saved=JSON.parse(localStorage.getItem('aftercurve:theme')||'null')}catch(e){}
+var theme=q?(style==='lembar'?'light':'dark'):(saved==='light'||saved==='dark'?saved:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'dark'));
+document.documentElement.dataset.theme=theme;}catch(e){document.documentElement.dataset.style='prisma';document.documentElement.dataset.theme='dark';}})();
+</script>
 <meta name="twitter:image" content="https://leira-ai.github.io/aftercurve/og.png"/>
 </head>
 <body>

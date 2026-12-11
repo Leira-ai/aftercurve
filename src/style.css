@@ -560,3 +560,35 @@ html,body{overflow-x:clip}
 
 .walletWord{margin-left:.35em}
 .netPill{min-height:44px}
+
+/* v0.12.0 putaran 4: icon-only theme toggle, exact allocation band with
+   legend and patterns, chart purpose, wallet panel, shorter Discover. */
+.themeToggle{width:44px;height:44px;min-width:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.themeIcon{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .35s cubic-bezier(.2,.8,.25,1)}
+.themeToggle:hover .themeIcon{transform:rotate(24deg) scale(1.08)}
+@media(prefers-reduced-motion:reduce){.themeIcon{transition:none}.themeToggle:hover .themeIcon{transform:none}}
+.chartPurpose{color:var(--muted);font-size:13.5px;line-height:1.55;margin:6px 0 2px;max-width:62ch}
+.allocBar{height:26px}
+.alloc{flex:none;min-width:0;padding:0}
+.alloc.locked{background:var(--teal)}
+.alloc.vesting{background:repeating-linear-gradient(45deg,var(--tealSoft) 0 7px,color-mix(in srgb,var(--teal) 38%,var(--tealSoft)) 7px 14px)}
+.alloc.open{background:radial-gradient(circle at 4px 4px,var(--amber) 2.2px,transparent 2.6px) 0 0/11px 11px,var(--amberSoft)}
+.allocLegend{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:8px 0 0;padding:0;font-size:13.5px;color:var(--muted)}
+.allocLegend li{display:inline-flex;align-items:center;gap:7px;min-height:24px}
+.allocLegend b{color:var(--ink);font-variant-numeric:tabular-nums}
+.swatch{width:22px;height:14px;border-radius:4px;border:1.5px solid var(--line);flex:none}
+.swatch.locked{background:var(--teal)}
+.swatch.vesting{background:repeating-linear-gradient(45deg,var(--tealSoft) 0 5px,color-mix(in srgb,var(--teal) 38%,var(--tealSoft)) 5px 10px)}
+.swatch.open{background:radial-gradient(circle at 3px 3px,var(--amber) 1.8px,transparent 2.2px) 0 0/9px 9px,var(--amberSoft)}
+.walletWrap{position:relative;display:inline-flex}
+.walletPanel{position:absolute;top:calc(100% + 10px);right:0;z-index:80;width:min(340px,86vw);display:grid;gap:8px;padding:16px;border:1.5px solid var(--line);border-radius:16px;background:var(--card);box-shadow:0 18px 44px var(--shadow);font-size:13.5px;line-height:1.5;color:var(--muted);text-align:left}
+.walletPanel b{color:var(--ink);font-size:15px}
+.walletPanel .mono{word-break:break-all;color:var(--ink)}
+.receiptTime{color:var(--muted);font-variant-numeric:tabular-nums}
+.analyticsBox summary{cursor:pointer}
+.ghostCard{min-height:0}
+.railCard{min-height:0}
+.chartReadout,.logline,.sub{font-variant-numeric:tabular-nums}
+
+.railSingle{display:block;overflow:visible}
+.railSingle .railCard{max-width:none}

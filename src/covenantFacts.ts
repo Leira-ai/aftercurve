@@ -30,6 +30,10 @@ export function covenantFacts(config: any) {
   const lpLockedBps = ld.partnerPermanentLockedBps + ld.creatorPermanentLockedBps;
   const lpVestingBps = ld.partnerVesting.allocationBps + ld.creatorVesting.allocationBps;
   const lockedTotal = config.lockedBaseVesting.cliffUnlockAmount + config.lockedBaseVesting.amountPerPeriod * BigInt(config.lockedBaseVesting.numberOfPeriods);
+  const vestDays = (v: any) => (Number(v.cliffDuration ?? 0) + Number(v.numberOfPeriods ?? 0) * Number(v.periodFrequency ?? v.frequency ?? 0)) / 86400;
+  const lpVestingDays = lpVestingBps > 0
+    ? (ld.partnerVesting.allocationBps * vestDays(ld.partnerVesting) + ld.creatorVesting.allocationBps * vestDays(ld.creatorVesting)) / lpVestingBps
+    : 0;
   return {
     lpLockedPct: lpLockedBps / 100,
     lpVestingPct: lpVestingBps / 100,
@@ -41,6 +45,8 @@ export function covenantFacts(config: any) {
     migrationFeeBps: config.migrationQuoteFeeBps,
     partnerRecipient: config.partnerRecipient as Address,
     lpPartner: ld.partner as Address,
+    lpVestingDays,
+    teamVestingDays: vestDays(config.lockedBaseVesting),
     hasCovenant: lpLockedBps + lpVestingBps > 0 || lockedTotal > 0n,
   };
 }

@@ -10,7 +10,6 @@ import { covenantScore, covenantSummary } from './score';
 import { promiseStatuses } from './status';
 import { buildUnlockIcs, unlockBoard, unlockReminderText } from './unlock';
 import { buildCovenantUrl, parseCovenantLink } from './link';
-import { creatorAnalytics } from './analytics';
 import { isNonZeroAddress, sanitizeStoredTreasury } from './address';
 import { compareRows, toggleCompare } from './compare';
 import { resolveTheme, type ThemeChoice } from './theme';
@@ -21,7 +20,7 @@ let heavyCache: Promise<any> | null = null;
 const heavy = () => (heavyCache ??= import('./heavy'));
 
 type Launch = { token: Address; curve: Address; configId: string; creator: Address; block: string; name?: string; symbol?: string; decimals?: number; status?: number; progressBps?: number; facts?: any; quoteReserve?: string; threshold?: string; readState?: 'reading' | 'read' | 'failed'; factsState?: 'reading' | 'read' | 'none' | 'failed' };
-type LogLine = { text: string; hash?: string; ok?: boolean };
+type LogLine = { text: string; hash?: string; ok?: boolean; at?: number };
 
 // Filled from the verified testnet run in scripts/proof.json. Empty until then.
 const DEMO = { token: '0xdFD5CD0ED1C30FD81768863de2dDeB1CccD63AEc', curve: '0x7dDDFD949Bf97DE4f06d92ac363e99b1Fe188e35', configId: '186', creator: '0x1346479278d70C4FBaC34814Aa1011811A5Cd735', treasury: '0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7', lock: '0x4f61B4c08caf37B69B11db9522Afca632823f09d', symbol: 'ACURVE', name: 'Aftercurve' };
@@ -49,7 +48,7 @@ function humanStr(raw: string): string {
   return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1000 ? 2 : 6 });
 }
 const bpsPct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
-const fmtDate = (sec: number) => new Date(sec * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtDate = (sec: number) => new Date(sec * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 const launchTitle = (l: Launch) => l.symbol || (l.readState === 'failed' ? 'Token name could not be read' : 'Token name still reading');
 const covenantUrlFor = (l: { token: string; curve: string; configId: string }) =>
   buildCovenantUrl(window.location.origin + window.location.pathname, l);
@@ -109,6 +108,27 @@ function Progress({ pct, label }: { pct: number; label: string }) {
   );
 }
 
+/* Allocation band: segment widths are exactly the percentages. Labels live
+   in the legend under the band, never inside a segment, so a small share
+   stays visible and text can never stretch a segment. Patterns differ too,
+   so meaning does not rely on colour alone. */
+function AllocBar({ locked, vesting, unlocked, example = false }: { locked: number; vesting: number; unlocked: number; example?: boolean }) {
+  const total = locked + vesting + unlocked || 1;
+  const w = (v: number) => `${(v / total) * 100}%`;
+  return (<>
+    <div className="allocBar" role="img" aria-label={`${example ? 'Example split' : 'Liquidity split'}: ${fmt(locked)} percent locked for good, ${fmt(vesting)} percent released over time, ${fmt(unlocked)} percent free`}>
+      <span className="alloc locked" style={{ width: w(locked) }} />
+      <span className="alloc vesting" style={{ width: w(vesting) }} />
+      <span className="alloc open" style={{ width: w(unlocked) }} />
+    </div>
+    <ul className="allocLegend">
+      <li><span className="swatch locked" aria-hidden="true" />Locked for good <b>{fmt(locked)}%</b></li>
+      <li><span className="swatch vesting" aria-hidden="true" />Released over time <b>{fmt(vesting)}%</b></li>
+      <li><span className="swatch open" aria-hidden="true" />Free <b>{fmt(unlocked)}%</b></li>
+    </ul>
+  </>);
+}
+
 /* Covenant curve chart: price is a formula of progress, graduation is a
    threshold, and the covenant allocation sits under the axis. Scrub it. */
 function CovenantCurveChart({ initialPct = 72, title = 'Example: how graduation works', example = true, alloc, statusLabel }: {
@@ -138,6 +158,7 @@ function CovenantCurveChart({ initialPct = 72, title = 'Example: how graduation 
         <span className="chartTitle">{title}</span>
         <span className="chartReadout" aria-live="polite">{readout}</span>
       </div>
+      <p className="chartPurpose">What this shows: the line is the price. It rises as people buy, and at the right edge the pool opens. The band under it is where the liquidity goes, fixed before the first sale.</p>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Price curve chart. ${readout}`}>
         <defs>
           <linearGradient id="chartGrad" x1="0" y1="1" x2="1" y2="0">
@@ -166,7 +187,8 @@ function CovenantCurveChart({ initialPct = 72, title = 'Example: how graduation 
         <text className="axisLabel strong" x={L} y={B + 22}>launch</text>
         <text className="axisLabel" x={(L + R) / 2} y={B + 22} textAnchor="middle">money in the curve</text>
         <text className="axisLabel strong thresholdLabel" x={R} y={B + 22} textAnchor="end">pool opens</text>
-        <text className="axisLabel" x={L} y={20}>price vs launch price</text>
+        <text className="axisLabel" x={L} y={20}>price vs launch, log scale</text>
+        <text className="axisLabel strong thresholdLabel" x={R - 18} y={20} textAnchor="end">pool opens here</text>
       </svg>
       {example && (
         <label className="scrubLabel">Drag to see the price as pool opening gets closer
@@ -174,12 +196,8 @@ function CovenantCurveChart({ initialPct = 72, title = 'Example: how graduation 
         </label>
       )}
       {split ? (<>
-        <div className="allocBar" role="img" aria-label={`${example ? 'Example split' : 'This token split'}: ${fmt(split.locked)} percent of liquidity locked for good, ${fmt(split.vesting)} percent released over time, ${fmt(split.unlocked)} percent free`}>
-          <span className="alloc locked" style={{ width: `${split.locked}%` }}>{split.locked >= 18 ? `locked ${fmt(split.locked)}%` : ''}</span>
-          <span className="alloc vesting" style={{ width: `${split.vesting}%` }}>{split.vesting >= 18 ? `released over time ${fmt(split.vesting)}%` : ''}</span>
-          <span className="alloc open" style={{ width: `${split.unlocked}%` }} aria-hidden="true" />
-        </div>
-        <p className="chartNote">{example ? 'Example split only. ' : ''}Liquidity locked for good {fmt(split.locked)}% · released over time {fmt(split.vesting)}% · free {fmt(split.unlocked)}%.{example ? ' Every token carries its own split, fixed before the first sale.' : ''}</p>
+        <AllocBar locked={split.locked} vesting={split.vesting} unlocked={split.unlocked} example={example} />
+        <p className="chartNote">{example ? 'Example split only. Every token carries its own split, fixed before the first sale.' : 'This split was fixed before the first sale and cannot be changed.'}</p>
       </>) : <p className="chartNote">Launch rules could not be read yet, so no split is shown for this token.</p>}
     </div>
   );
@@ -221,6 +239,8 @@ export default function App() {
   }, [theme]);
   const toggleTheme = () => { const next: ThemeChoice = theme === 'dark' ? 'light' : 'dark'; setThemeChoice(next); if (!previewStyle) save('theme', next); };
   const [account, setAccount] = useState<Address | ''>('');
+  const [walletChain, setWalletChain] = useState('');
+  const [walletPanel, setWalletPanel] = useState(false);
   const walletRef = useRef<any>(null);
   const [block, setBlock] = useState('');
   const [launches, setLaunches] = useState<Launch[]>(() => load('launches', []));
@@ -250,14 +270,15 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const [watch, setWatch] = useState<string[]>(() => load('watch', []));
+  const [watchSeen, setWatchSeen] = useState<Record<string, number>>(() => load('watchSeen', {}));
   const [selected, setSelected] = useState<Launch | null>(() => fromLink());
   const [tokenMeta, setTokenMeta] = useState<{ name?: string; symbol?: string; decimals?: number }>({});
   const [log, setLog] = useState<LogLine[]>(() => load('log', []));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
-  const [tokenName, setTokenName] = useState('Aftercurve');
-  const [tokenSymbol, setTokenSymbol] = useState('ACURVE');
+  const [tokenName, setTokenName] = useState('');
+  const [tokenSymbol, setTokenSymbol] = useState('');
   const [treasury, setTreasury] = useState<string>(() => sanitizeStoredTreasury(load('treasury', ''), DEMO.treasury));
   const [cov, setCov] = useState<CovenantInput>(() => load('cov', {
     treasury: ZERO as Address, supplyTokens: 20000000, salePct: 50, lockedPct: 5,
@@ -267,6 +288,7 @@ export default function App() {
     lpVestPeriods: 10, lpVestFreqHours: 1, lpVestCliffHours: 0.17,
   }));
   const [reuseConfigId, setReuseConfigId] = useState('');
+  const [reusePreview, setReusePreview] = useState<{ id: string; facts: any; enabled: boolean } | null>(null);
 
   const [curveState, setCurveState] = useState<any>(null);
   const [config, setConfig] = useState<any>(null);
@@ -288,7 +310,10 @@ export default function App() {
   const [savedLocks, setSavedLocks] = useState<string[]>(() => load('locks', DEMO.lock ? [DEMO.lock] : []));
   const [newLock, setNewLock] = useState({ recipient: '', amount: '1000', cliffMinutes: '1', periods: '9', freqMinutes: '10' });
 
-  const say = (text: string, hash?: string, ok = true) => setLog((l) => { const next = [{ text, hash, ok }, ...l].slice(0, 40); save('log', next); return next; });
+  const say = (text: string, hash?: string, ok = true) => setLog((l) => {
+    if (l[0] && l[0].text === text && l[0].hash === hash) return l;
+    const next = [{ text, hash, ok, at: Date.now() }, ...l].slice(0, 40); save('log', next); return next;
+  });
   const fail = (e: any) => {
     const raw = e?.shortMessage || e?.message || String(e);
     const m = /user rejected|denied/i.test(raw) ? 'You cancelled that in your wallet. Nothing was sent.'
@@ -332,33 +357,57 @@ export default function App() {
         await sleep(300);
       }
       found = found.slice(-24).reverse();
+      // Immutable facts (token name, symbol, decimals, locked rules) never
+      // change, so a cached read is shown at once and never refetched.
+      // Only status and progress are live, and those refresh in parallel.
+      const cached = new Map<string, Launch>((load('launches', []) as Launch[]).map((l) => [l.curve.toLowerCase(), l]));
+      for (const l of found) {
+        const c = cached.get(l.curve.toLowerCase());
+        if (c && c.configId === l.configId) {
+          l.name = c.name; l.symbol = c.symbol; l.decimals = c.decimals;
+          l.facts = c.facts; l.factsState = c.facts ? c.factsState : 'reading';
+          l.status = c.status; l.progressBps = c.progressBps;
+          l.quoteReserve = c.quoteReserve; l.threshold = c.threshold;
+        }
+      }
       if (found.length) setLaunches([...found]);
       const enrichOne = async (l: Launch) => {
-        try {
-          l.name = await publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'name' });
-          l.symbol = await publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'symbol' });
-          l.decimals = await publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'decimals' });
-          const curve = new AmmoraV4LaunchCurveClient(publicClient as any, l.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
+        const curve = new AmmoraV4LaunchCurveClient(publicClient as any, l.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
+        const jobs: Promise<void>[] = [];
+        if (!l.symbol) jobs.push((async () => {
+          const [name, symbol, decimals] = await Promise.all([
+            publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'name' }),
+            publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'symbol' }),
+            publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: 'decimals' }),
+          ]);
+          l.name = name; l.symbol = symbol; l.decimals = decimals;
+        })());
+        jobs.push((async () => {
           const st: any = await curve.getStateAtBlock(head);
           l.status = st.status; l.quoteReserve = st.quoteReserve.toString(); l.threshold = st.migrationQuoteThreshold.toString();
-          try { l.progressBps = (await curve.getMigrationProgressAtBlock(head)).progressBps; } catch { /* status still shown */ }
-          if (l.configId !== '6') {
-            const cfg: any = await getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(l.configId), head);
-            const f = covenantFacts(cfg.config);
-            l.facts = { ...f, lockedTotal: f.lockedTotal.toString() };
-            l.factsState = f.hasCovenant ? 'read' : 'none';
-          } else l.factsState = 'failed';
-          l.readState = 'read';
-        } catch { l.readState = 'failed'; if (!l.facts) l.factsState = 'failed'; }
+        })());
+        jobs.push((async () => { l.progressBps = (await curve.getMigrationProgressAtBlock(head)).progressBps; })());
+        if (!l.facts && l.configId !== '6') jobs.push((async () => {
+          const cfg: any = await getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(l.configId), head);
+          const f = covenantFacts(cfg.config);
+          l.facts = { ...f, lockedTotal: f.lockedTotal.toString() };
+          l.factsState = f.hasCovenant ? 'read' : 'none';
+        })());
+        else if (l.configId === '6' && !l.facts) l.factsState = 'failed';
+        const settled = await Promise.allSettled(jobs);
+        const failed = settled.some((r) => r.status === 'rejected');
+        if (!failed) { l.readState = 'read'; if (l.facts && l.factsState === 'reading') l.factsState = l.facts.hasCovenant ? 'read' : 'none'; }
+        else { l.readState = 'failed'; if (!l.facts) l.factsState = 'failed'; }
       };
-      const queue = found.slice(0, 12);
-      for (let i = 0; i < queue.length; i += 2) {
-        await Promise.all(queue.slice(i, i + 2).map(enrichOne));
-        setLaunches([...found]);
-        if (i === 4) save('launches', found);
-        await sleep(350);
-      }
-      found.forEach((l) => { if (l.readState === 'reading' && !queue.includes(l)) { /* beyond first 12: still unread, stays marked reading */ } });
+      const runQueue = async (queue: Launch[]) => {
+        for (let i = 0; i < queue.length; i += 4) {
+          await Promise.all(queue.slice(i, i + 4).map(enrichOne));
+          setLaunches([...found]);
+        }
+      };
+      await runQueue(found);
+      const retry = found.filter((l) => l.readState === 'failed');
+      if (retry.length) { await sleep(600); await runQueue(retry); }
       if (found.length) { setLaunches([...found]); save('launches', found); }
     } catch (e) { fail(e); } finally { setDiscovering(false); }
   }, []);
@@ -444,6 +493,7 @@ export default function App() {
       else { setAccount(''); walletRef.current = null; say('Wallet disconnected. Reading launches still works signed out.'); }
     };
     const onChain = (chainId: string) => {
+      setWalletChain(chainId);
       setQuote(null); setClaimable(null); setClaimableFor(''); setBalances({ eth: '', weth: '', token: '' });
       if (chainId !== '0x164ce') setError('Your wallet switched to another network. Switch back to GIWA Sepolia testnet (91342) to trade or claim.');
       else { setError(''); discover(); if (selectedRef.current) refreshCurve(selectedRef.current).catch(fail); }
@@ -465,6 +515,7 @@ export default function App() {
     const { connectWallet } = await heavy();
     const { account: a, wallet } = await connectWallet();
     walletRef.current = wallet; setAccount(a);
+    try { setWalletChain(await (window as any).ethereum.request({ method: 'eth_chainId' })); } catch { setWalletChain('0x164ce'); }
     if (!isNonZeroAddress(treasury)) { setTreasury(a); save('treasury', a); say('Treasury set to your connected wallet. Change it in the studio if fees should go elsewhere.'); }
     say(`Wallet connected: ${a}`);
   });
@@ -497,6 +548,13 @@ export default function App() {
     discover();
   });
 
+  const previewReuseConfig = () => run('Reading existing Config rules', async () => {
+    const { publicClient, getAmmoraV4ConfigAtBlock } = await heavy();
+    if (!/^\d+$/.test(reuseConfigId) || reuseConfigId === '6') throw new Error('Enter an existing Config ID. Config 6 is quarantined by the official guide and is never used here.');
+    const head = await publicClient.getBlockNumber();
+    const cfg: any = await getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(reuseConfigId), head);
+    setReusePreview({ id: reuseConfigId, facts: covenantFacts(cfg.config), enabled: !!cfg.enabled });
+  });
   const launchFromConfig = () => run('Launching from existing Config', async () => {
     const { publicClient, getAmmoraV4ConfigAtBlock, buildCreateAmmoraV4Launch, simulateAndSend } = await heavy();
     needWallet();
@@ -670,7 +728,15 @@ export default function App() {
     throw new Error('Lock creation did not reach READY after approval. Replan and try again.');
   });
 
-  const toggleWatch = (curve: string) => { const next = watch.includes(curve) ? watch.filter((c) => c !== curve) : [curve, ...watch]; setWatch(next); save('watch', next); };
+  const toggleWatch = (curve: string) => {
+    const next = watch.includes(curve) ? watch.filter((c) => c !== curve) : [curve, ...watch];
+    setWatch(next); save('watch', next);
+    const seen = { ...watchSeen };
+    if (next.includes(curve)) { const l = launches.find((x) => x.curve === curve); if (l?.status !== undefined) seen[curve] = l.status; }
+    else delete seen[curve];
+    setWatchSeen(seen); save('watchSeen', seen);
+  };
+  const watchChanged = (l: Launch) => watch.includes(l.curve) && l.status !== undefined && watchSeen[l.curve] !== undefined && watchSeen[l.curve] !== l.status;
   const filtered = launches.filter((l) => {
     if (query) { const q = query.toLowerCase(); const hay = `${l.name ?? ''} ${l.symbol ?? ''} ${l.token} ${l.curve} ${l.creator} ${l.configId}`.toLowerCase(); if (!hay.includes(q)) return false; }
     if (stageFilter === 'all') return true;
@@ -684,7 +750,6 @@ export default function App() {
   }).sort((a, b) => sortBy === 'progress' ? (b.progressBps ?? 0) - (a.progressBps ?? 0)
     : sortBy === 'score' ? (b.facts ? covenantScore(b.facts).score : -1) - (a.facts ? covenantScore(a.facts).score : -1)
     : Number(BigInt(b.block) - BigInt(a.block)));
-  const analytics = useMemo(() => creatorAnalytics(launches), [launches]);
   const facts = (config && curveStateFor === selected?.curve) ? covenantFacts(config.config) : selected?.facts;
   const remaining = curveState && curveStateFor === selected?.curve && curveState.status === 1 ? (curveState.migrationQuoteThreshold > curveState.quoteReserve ? curveState.migrationQuoteThreshold - curveState.quoteReserve : 0n) : null;
   const displayName = selected?.name || tokenMeta.name || 'Token';
@@ -720,7 +785,7 @@ export default function App() {
     if (await copyText(text)) { setCopiedKey('reminder'); say('Unlock reminder copied. Paste it anywhere.'); showToast('Unlock reminder copied.'); }
   };
 
-  const demoLaunch: Launch = { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, lockedTotal: '1000000000000000', creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true, partnerRecipient: DEMO.treasury, lpPartner: DEMO.treasury } };
+  const demoLaunch: Launch = { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, lockedTotal: '1000000000000000', creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true, lpVestingDays: 0.42, teamVestingDays: 0.375, partnerRecipient: DEMO.treasury, lpPartner: DEMO.treasury } };
   const featuredList = (() => {
     const withCov = [...launches].filter((l) => l.facts?.hasCovenant).sort((a, b) => covenantScore(b.facts).score - covenantScore(a.facts).score).slice(0, 5);
     return withCov.length ? withCov : [demoLaunch];
@@ -756,7 +821,6 @@ export default function App() {
     return () => io.disconnect();
   }, [view, launches.length, filtered.length]);
   const compareLaunches = compare.map((c) => launches.find((l) => l.curve === c)).filter(Boolean) as Launch[];
-  const creatorRecord = displayCreator ? analytics.rows.find((r) => r.creator.toLowerCase() === String(displayCreator).toLowerCase()) : undefined;
   const VIEW_ORDER: View[] = ['discover', 'create', 'token', 'unlocks', 'portfolio'];
   const scrollMem = useRef<Partial<Record<View, number>>>({});
   const go = (v: View) => {
@@ -848,8 +912,26 @@ export default function App() {
         </nav>
         <div className="topmeta">
           <span className="netPill" tabIndex={0} role="note" aria-label="GIWA Sepolia testnet, chain 91342. Testnet only, no real money." data-tip="Testnet only. No real money."><span className="netDot" aria-hidden="true" />GIWA Sepolia testnet · 91342 · no real money</span>
-          <button className="btn ghost themeToggle" onClick={toggleTheme} aria-pressed={theme === 'dark'} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}><span className="themeIcon" aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>{theme === 'dark' ? 'Light' : 'Dark'}</button>
-          <button className="btn ghost connectBtn" onClick={connect} disabled={busy === 'Connecting wallet'}>{account ? short(account) : <>Connect<span className="walletWord">wallet</span></>}</button>
+          <button className="btn ghost themeToggle" onClick={toggleTheme} aria-pressed={theme === 'dark'} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+            {theme === 'dark'
+              ? <svg className="themeIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19" /></svg>
+              : <svg className="themeIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.4 14.2A8.6 8.6 0 1 1 9.8 3.6a7 7 0 1 0 10.6 10.6Z" /></svg>}
+          </button>
+          {account ? (
+            <span className="walletWrap">
+              <button className="btn ghost connectBtn" onClick={() => setWalletPanel((v) => !v)} aria-expanded={walletPanel} aria-haspopup="true" aria-label={`Wallet connected ${short(account)}. Open wallet status`}>{short(account)}<span aria-hidden="true"> ▾</span></button>
+              {walletPanel && (
+                <span className="walletPanel" role="group" aria-label="Wallet status">
+                  <b>Signed in</b>
+                  <span className="mono">{account}</span>
+                  <span>Wallet network: {walletChain === '0x164ce' ? 'GIWA Sepolia testnet (91342)' : walletChain ? `chain ${parseInt(walletChain, 16)}, not GIWA Sepolia. Switch in your wallet to trade or claim.` : 'reading…'}</span>
+                  <span>App network: GIWA Sepolia testnet (91342). Testnet only, no real money.</span>
+                  <button className="btn tiny ghost" onClick={() => { setWalletPanel(false); go('portfolio'); }}>Portfolio</button>
+                  <button className="btn tiny ghost" onClick={() => { setAccount(''); walletRef.current = null; setWalletPanel(false); setQuote(null); setClaimable(null); setClaimableFor(''); setBalances({ eth: '', weth: '', token: '' }); say('Disconnected in this app. Your wallet itself stays connected to this site until you revoke it in the wallet.'); }}>Disconnect in this app</button>
+                </span>
+              )}
+            </span>
+          ) : <button className="btn ghost connectBtn" onClick={connect} disabled={busy === 'Connecting wallet'}>Connect<span className="walletWord">wallet</span></button>}
         </div>
       </header>
 
@@ -871,14 +953,14 @@ export default function App() {
         </div>
         <div className="carousel railWrap reveal" role="region" aria-roledescription="carousel" aria-label="Featured tokens with locked rules">
           <div className="railHead">
-            <h2 className="railTitle">Featured locked launches</h2>
-            <span className="railCount" aria-live="polite">{Math.min(railIdx + 1, featuredList.length)} of {featuredList.length}</span>
-            <span className="railBtns">
+            <h2 className="railTitle">{featuredList.length === 1 ? 'Featured locked launch' : 'Featured locked launches'}</h2>
+            {featuredList.length > 1 && <span className="railCount" aria-live="polite">{Math.min(railIdx + 1, featuredList.length)} of {featuredList.length}</span>}
+            {featuredList.length > 1 && <span className="railBtns">
               <button className="btn tiny ghost railBtn" aria-label="Previous featured launch" disabled={featuredList.length < 2} onClick={() => scrollRail(-1)}>←</button>
               <button className="btn tiny ghost railBtn" aria-label="Next featured launch" disabled={featuredList.length < 2} onClick={() => scrollRail(1)}>→</button>
-            </span>
+            </span>}
           </div>
-          <div className="rail" ref={railRef} tabIndex={0} aria-label="Featured launch cards, scroll sideways"
+          <div className={`rail ${featuredList.length === 1 ? 'railSingle' : ''}`} ref={railRef} tabIndex={0} aria-label="Featured launch cards, scroll sideways"
             onScroll={onRailScroll}
             onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); scrollRail(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); scrollRail(-1); } }}>
             {featuredList.map((l, i) => (
@@ -906,24 +988,13 @@ export default function App() {
                 </div>
               </article>
             ))}
-            {featuredList.length === 1 && (
-              <article className="railCard ghostCard" aria-label="Next featured slot">
-                <p className="kicker">Next featured slot</p>
-                <h3 className="railSymbol">Your token here</h3>
-                <p className="sub">Only one locked launch qualifies right now. The next launch with readable locked rules takes this slot, ranked by score.</p>
-                <div className="featuredActions">
-                  <button className="btn" onClick={() => go('create')}>Create a token</button>
-                  <button className="btn tiny ghost" onClick={discover} disabled={discovering}>{discovering ? 'Reading chain…' : 'Refresh from chain'}</button>
-                </div>
-              </article>
-            )}
           </div>
-          <div className="railFoot">
+          {featuredList.length > 1 && <div className="railFoot">
             <span className="dots" aria-label="Choose featured launch">
               {featuredList.map((l, i) => <button key={l.curve} aria-label={`Featured ${i + 1}: ${l.symbol || short(l.token)}`} aria-current={i === railIdx ? 'true' : undefined} className={`dot ${i === railIdx ? 'active' : ''}`} onClick={() => scrollRailTo(i)} />)}
             </span>
-            <span className="railProgress" aria-hidden="true"><span style={{ width: `${featuredList.length < 2 ? 100 : ((railIdx + 1) / featuredList.length) * 100}%` }} /></span>
-          </div>
+            <span className="railProgress" aria-hidden="true"><span style={{ width: `${((railIdx + 1) / featuredList.length) * 100}%` }} /></span>
+          </div>}
         </div>
         <div className="timeline reveal">
           {['Creator sets the locks', 'Buyers read them before buying', 'Pool opens exactly as promised'].map((s, i) => (
@@ -940,7 +1011,7 @@ export default function App() {
         {view === 'discover' && (<>
         <section className="card span2 reveal" id="discover">
           <h2>Discover launches, read their locks first</h2>
-          <p className="sub">Live from chain, the 24 most recent launches. No sample data. {discovering ? 'Reading chain…' : ''}</p>
+          <p className="sub">Live from chain, the 24 most recent launches. No sample data. {discovering ? `Reading chain… ${launches.filter((l) => l.readState === 'read').length} of ${launches.length} read so far.` : `${launches.filter((l) => l.readState === 'read').length} of ${launches.length} launches read in full${launches.some((l) => l.readState === 'failed') ? ', the rest could not be read yet, refresh to retry' : ''}.`}</p>
           <p className="sub" aria-live="polite">Showing {Math.min(showAllLaunches ? filtered.length : 8, filtered.length)} of {filtered.length} matching launches{query ? <> for “{query}” <button className="btn tiny ghost" onClick={() => setQuery('')}>Clear search</button></> : ''}</p>
           <div className="row">
             {(['all', 'watching', 'trading', 'near', 'ready', 'migrated', 'covenant'] as const).map((f) => (
@@ -968,6 +1039,8 @@ export default function App() {
                 </button>
                 <div className="row tight">
                   <button className="btn tiny ghost" aria-pressed={watch.includes(l.curve)} onClick={() => toggleWatch(l.curve)}>{watch.includes(l.curve) ? 'Watching' : 'Watch'}</button>
+                  {watchChanged(l) && <span className="chip scoreChip">Status changed since you watched: now {STATUS[l.status ?? 0]}</span>}
+                  <button className="btn tiny ghost" onClick={async () => { if (await copyText(l.token)) { setCopiedKey(`addr:${l.curve}`); showToast('Token address copied.'); } }}>{copiedKey === `addr:${l.curve}` ? 'Address copied' : 'Copy token address'}</button>
                   <button className="btn tiny ghost" onClick={() => copyCovenantLink(l)}>{copiedKey === `link:${l.curve}` ? 'Token link copied' : 'Copy token link'}</button>
                   <button className="btn tiny ghost" aria-pressed={compare.includes(l.curve)} onClick={() => { const next = toggleCompare(compare, l.curve); setCompare(next); save('compare', next); }}>{compare.includes(l.curve) ? 'Comparing' : 'Compare'}</button>
                 </div>
@@ -986,14 +1059,6 @@ export default function App() {
                 <tbody>{compareRows(compareLaunches).map((r) => <tr key={r.label}><td><b>{r.label}</b></td>{r.values.map((v, i) => <td key={i}>{v}</td>)}</tr>)}</tbody>
               </table></div>
               <button className="btn tiny ghost" onClick={() => { setCompare([]); save('compare', []); }}>Clear comparison</button>
-            </div>
-          )}
-          {analytics.rows.length > 0 && (
-            <div className="receiptBox">
-              <h3>Creator analytics in this window</h3>
-              <p className="sub">{analytics.windowLabel} Opened pools and locked rules are harder to fake than trades.</p>
-              <p className="logline">Window totals: {analytics.totalLaunches} launches · {analytics.totalMigrated} pool open · {analytics.totalCovenant} with locks · average score {analytics.avgScore ?? 'not read yet'}{analytics.scored ? ` over ${analytics.scored} read rule sets` : ''} · {analytics.stages.trading} selling on curve, {analytics.stages.ready} ready to open pool, {analytics.stages.migrated} pool open</p>
-              {analytics.rows.map((r) => <p key={r.creator} className="logline mono">{short(r.creator)} · {r.launches} launches · {r.migrated} pool open · {r.covenant} with locks · avg score {r.avgScore ?? 'not read yet'}{r.scored ? ` (${r.scored} read)` : ''} · {r.stages.trading} selling / {r.stages.ready} ready / {r.stages.migrated} pool open</p>)}
             </div>
           )}
         </section>
@@ -1025,13 +1090,13 @@ export default function App() {
             <button className="btn tiny" aria-pressed={presetMatches('lockedHeavy')} onClick={() => applyPreset('lockedHeavy')}>{presetLabel('lockedHeavy', 'Locked heavy')}</button>
             <button className="btn tiny" aria-pressed={presetMatches('treasuryFirst')} onClick={() => applyPreset('treasuryFirst')}>{presetLabel('treasuryFirst', 'Treasury first')}</button>
           </div>)}
-          {createStep === 1 && <p className="sub">Step 1 of 3: name your token and choose who receives partner fees. Nothing is locked yet.</p>}
+          {createStep === 1 && <p className="sub">Step 1 of 3: name your token and choose who receives partner fees. Name and symbol start empty on purpose, so you never launch a copy of the example by accident. Nothing is locked yet.</p>}
           {createStep === 2 && <p className="honest">A common split: 60% of liquidity locked for good, 35% released over time, 5% free. More locked usually reads better to buyers. Once you launch, these numbers cannot be changed, even by you, so check them slowly.</p>}
           {createStep !== 3 && (
           <div className="cols">
             {createStep === 1 && (<div>
-              <label className="field">Token name<input data-field="tokenName" aria-invalid={!!fieldErrors.tokenName} value={tokenName} onChange={(e) => setTokenName(e.target.value)} /><FieldError msg={fieldErrors.tokenName} /></label>
-              <label className="field">Symbol<input data-field="tokenSymbol" aria-invalid={!!fieldErrors.tokenSymbol} value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value)} /><FieldError msg={fieldErrors.tokenSymbol} /></label>
+              <label className="field">Token name<input data-field="tokenName" placeholder="Your token name" aria-invalid={!!fieldErrors.tokenName} value={tokenName} onChange={(e) => setTokenName(e.target.value)} /><FieldError msg={fieldErrors.tokenName} /></label>
+              <label className="field">Symbol<input data-field="tokenSymbol" placeholder="Like ACURVE, but yours" aria-invalid={!!fieldErrors.tokenSymbol} value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value)} /><FieldError msg={fieldErrors.tokenSymbol} /></label>
               <label className="field">Who receives partner fees and the treasury share. Empty by default; connecting a wallet fills your own address.
                 <input data-field="treasury" aria-invalid={!!fieldErrors.treasury} placeholder="0x… your treasury, never prefilled with a demo address" value={treasury} onChange={(e) => setTreasury(e.target.value)} /><FieldError msg={fieldErrors.treasury} /></label>
               <label className="field">Total supply (tokens)<input data-field="supplyTokens" aria-invalid={!!fieldErrors.supplyTokens} inputMode="numeric" value={cov.supplyTokens.toLocaleString('en-US')} onChange={(e) => setCovField('supplyTokens', Number(e.target.value.replace(/[^0-9]/g, '')) || 0)} /><FieldError msg={fieldErrors.supplyTokens} /></label>
@@ -1067,13 +1132,9 @@ export default function App() {
             <aside className="receiptBox createAside" aria-label="Covenant summary so far">
               <h2 className="stepHead">Your locks so far</h2>
               <p className="sub">Fields start from a balanced example. Edit anything. Nothing becomes permanent until you launch in step 3. {SCORE_LABEL}</p>
-              <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score} label="Preview score" />
+              <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true, lpVestingDays: (cov.lpVestCliffHours + cov.lpVestPeriods * cov.lpVestFreqHours) / 24, teamVestingDays: (cov.vestCliffHours + cov.vestPeriods * cov.vestFreqHours) / 24 }).score} label="Preview score" />
               <p className="logline"><b>{tokenSymbol || 'TOKEN'}</b> · Liquidity locked {cov.lp.partnerLocked + cov.lp.creatorLocked}% · released over time {cov.lp.partnerVesting + cov.lp.creatorVesting}% · free {cov.lp.partnerUnlocked}% · team locked {cov.lockedPct}% of supply</p></div>
-              <div className="allocBar" aria-hidden="true">
-                <span className="alloc locked" style={{ width: `${cov.lp.partnerLocked + cov.lp.creatorLocked}%` }}>locked {cov.lp.partnerLocked + cov.lp.creatorLocked}%</span>
-                <span className="alloc vesting" style={{ width: `${cov.lp.partnerVesting + cov.lp.creatorVesting}%` }}>released {cov.lp.partnerVesting + cov.lp.creatorVesting}%</span>
-                <span className="alloc open" style={{ width: `${cov.lp.partnerUnlocked}%` }} />
-              </div>
+              <AllocBar locked={cov.lp.partnerLocked + cov.lp.creatorLocked} vesting={cov.lp.partnerVesting + cov.lp.creatorVesting} unlocked={cov.lp.partnerUnlocked} />
             </aside>
           </div>
           )}
@@ -1094,18 +1155,29 @@ export default function App() {
                 {isNonZeroAddress(treasury)
                   ? <p className="logline">Recipient locked into these rules, check every character: <span className="mono">{treasury.trim()}</span> receives partner fees, the liquidity partner share and leftover.</p>
                   : <p className="logline bad">No treasury recipient set. Launch is blocked until you enter a non-zero recipient address above; connecting a wallet fills it with your own address. Fees are never locked to a demo or zero address.</p>}
-                <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score} label="Preview score" /><p className="logline"><b>Preview score before you sign.</b> Buyers will see this exact score and its warnings, read back from the locked rules.</p></div>
+                <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true, lpVestingDays: (cov.lpVestCliffHours + cov.lpVestPeriods * cov.lpVestFreqHours) / 24, teamVestingDays: (cov.vestCliffHours + cov.vestPeriods * cov.vestFreqHours) / 24 }).score} label="Preview score" /><p className="logline"><b>Preview score before you sign.</b> Buyers will see this exact score and its warnings, read back from the locked rules.</p></div>
               </>
             ) : <p className="logline bad">Not ready to launch yet: {preview.error} Go back and fix that step, the summary above still shows your current numbers.</p>}
           </div>
           <div className="row">
             <button className="btn primary" onClick={account ? launchToken : connect} disabled={!!busy}>{account ? 'Lock the rules and launch' : 'Connect wallet to launch'}</button>
           </div>
-          <div className="row">
-            <input style={{ maxWidth: 220 }} placeholder="Existing Config ID" value={reuseConfigId} onChange={(e) => setReuseConfigId(e.target.value)} />
-            <button className="btn ghost" onClick={account ? launchFromConfig : connect} disabled={!!busy}>{account ? 'Launch reusing those rules' : 'Connect wallet to reuse rules'}</button>
-            <span className="sub">Same locked rules, next token. Checked on chain first.</span>
-          </div>
+          <details className="detailBox">
+            <summary className="detailToggle">Advanced: launch reusing existing locked rules</summary>
+            <p className="sub">Your token inherits every rule in that Config, permanently. Read the preview first. Launch stays off until the rules below are on screen.</p>
+            <div className="row">
+              <input style={{ maxWidth: 220 }} placeholder="Existing Config ID" aria-label="Existing Config ID" value={reuseConfigId} onChange={(e) => { setReuseConfigId(e.target.value); setReusePreview(null); }} />
+              <button className="btn ghost" onClick={previewReuseConfig} disabled={!!busy}>Preview those rules</button>
+              <button className="btn ghost" onClick={account ? launchFromConfig : connect} disabled={!!busy || (account ? !(reusePreview && reusePreview.id === reuseConfigId && reusePreview.enabled) : false)}>{account ? 'Launch reusing those rules' : 'Connect wallet to reuse rules'}</button>
+            </div>
+            {reusePreview && reusePreview.id === reuseConfigId && (
+              <div className="receiptBox">
+                <p className="logline"><b>Config {reusePreview.id} rules you would inherit{reusePreview.enabled ? '' : ' (not enabled, launch blocked)'}:</b> liquidity locked for good {fmt(reusePreview.facts.lpLockedPct)}%, released over time {fmt(reusePreview.facts.lpVestingPct)}%, free {fmt(reusePreview.facts.lpUnlockedPct)}%, team share held back {fmt(reusePreview.facts.lockedPctOfSupply)}% of supply, creator fee share {fmt(reusePreview.facts.creatorSharePct)}%, trading fee {bpsPct(reusePreview.facts.cliffFeeBps)}, pool opening fee {bpsPct(reusePreview.facts.migrationFeeBps)}.</p>
+                <p className="logline">Score {covenantScore(reusePreview.facts).score} of 100, {covenantScore(reusePreview.facts).grade}. {SCORE_LABEL}</p>
+                {covenantScore(reusePreview.facts).flags.length > 0 && <p className="logline bad">Flags: {covenantScore(reusePreview.facts).flags.join('; ')}</p>}
+              </div>
+            )}
+          </details>
           </>)}
           <div className="row wizardNav">
             <button className="btn ghost" onClick={() => goStep(Math.max(1, createStep - 1))} disabled={createStep === 1}>Back</button>
@@ -1123,6 +1195,8 @@ export default function App() {
             <>
               <p className="sub"><b>{displaySymbol || 'Token'}</b> {displayName} · Config {selected.configId || 'unread'} · token <a href={addrUrl(selected.token)} target="_blank" rel="noreferrer">{short(selected.token)}</a> · curve <a href={addrUrl(selected.curve)} target="_blank" rel="noreferrer">{short(selected.curve)}</a>{displayCreator ? <> · creator <a href={addrUrl(displayCreator)} target="_blank" rel="noreferrer">{short(displayCreator)}</a></> : ''}{curveState?.status === 3 && curveState.canonicalPool !== ZERO ? <> · pool <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">{short(curveState.canonicalPool)}</a></> : ''}</p>
               <p className="sub">Public page for this token and its locked rules. Every number below is read from chain. Testnet only, no real money.</p>
+              <p className="logline">Token address, the only identity that cannot be copied: <span className="mono">{selected.token}</span> <button className="btn tiny ghost" onClick={async () => { if (await copyText(selected.token)) { setCopiedKey('tokenAddr'); showToast('Token address copied.'); } }}>{copiedKey === 'tokenAddr' ? 'Address copied' : 'Copy full address'}</button></p>
+              <p className="honest">Names and symbols can be copied by anyone. A token with the same name and a different address is a different token. Check the full address above before you buy.</p>
               {curveState && curveStateFor === selected.curve ? (<>
               {progress && curveState.status !== 3 && <Progress pct={progress.progressBps / 100} label="Progress toward opening the pool" />}
               <p className="sub">Status <b>{STATUS[curveState.status] ?? curveState.status}</b> · trading fee {bpsPct(curveState.currentFeeBps)} · money in curve {humanEth(curveState.quoteReserve)} WETH · pool opens at {humanEth(curveState.migrationQuoteThreshold)} WETH{progress && curveState.status !== 3 ? ` · ${Number((progress.progressBps / 100).toFixed(2))}% of the way there` : ''}{remaining !== null ? ` · still needs ${humanEth(remaining as bigint)} WETH net` : ''}</p>
@@ -1169,7 +1243,6 @@ export default function App() {
                   ))}
                 </tbody>
               </table>
-              {creatorRecord && <p className="sub"><b>Creator track record in this discovery window:</b> {creatorRecord.launches} launches · {creatorRecord.migrated} pool open · {creatorRecord.covenant} with locks · average score {creatorRecord.avgScore ?? 'not read yet'}. Window data only, not a reputation guarantee.</p>}
               <p className="sub">Status changes only when the chain state changes.</p>
               </details>
               <div className="receiptBox tradePanel">
@@ -1191,7 +1264,7 @@ export default function App() {
               <p className="sub">Slippage limit 1%: if the price moves more than that before your trade lands, it does not go through at a worse price.</p>
               <div className="row">
                 <button className="btn ghost" onClick={getQuote} disabled={!!busy || curveState?.status !== 1}>Preview {side}</button>
-                <button className="btn ghost" onClick={account ? wrap : connect} disabled={!!busy}>{account ? 'Convert ETH to WETH' : 'Connect wallet to convert ETH'}</button>
+                <button className="btn ghost" onClick={account ? wrap : connect} disabled={!!busy || (account ? curveState?.status !== 1 : false)}>{account ? 'Convert ETH to WETH' : 'Connect wallet to convert ETH'}</button>
                 <button className="btn primary" onClick={account ? () => trade(false) : connect} disabled={!!busy || (account ? curveState?.status !== 1 : false)}>{account ? (side === 'buy' ? 'Buy' : 'Sell') : 'Connect wallet to trade'}</button>
                 <button className="btn ghost" onClick={() => selected && refreshCurve(selected).catch(fail)} disabled={!!busy}>Refresh state</button>
               </div>
@@ -1222,17 +1295,19 @@ export default function App() {
                 <div className="receiptBox">
                   <h3>Opened pool, read only here</h3>
                   <p className="logline">Canonical pool <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">{short(curveState.canonicalPool)}</a>{poolState ? ` · reserves ${humanUnits(poolState.reserveBase, selected.decimals ?? 9)} ${selected.symbol} / ${humanEth(poolState.reserveQuote)} WETH · pool fee ${bpsPct(poolState.currentFeeBps)}` : ' · pool state unread'}</p>
-                  <p className="logline">Swapping in this pool is not offered here yet. The pool itself is readable above.</p>
+                  <p className="logline">Swapping in this opened pool is not offered in Aftercurve yet. The Ammora SDK 0.4.2 refuses the auto-route for this concentrated pool, so we show the pool and its reserves instead of pretending a swap works. <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">Open the pool on the explorer</a></p>
                   <p className="logline">Liquidity handout and team locks were carried out by the pool opening transaction. Its receipt is the proof.</p>
                 </div>
               )}
-              <h3>After pool opening housekeeping</h3>
-              <p className="sub">Leftover tokens go to the receiver named in the locked rules. Extra money in the curve can be claimed while the pool is ready to open. Creator transfer is a handover, not a rule change: the locked rules do not change.</p>
-              <div className="row">
-                <button className="btn tiny" onClick={() => curveAction('leftover')} disabled={!!busy}>Withdraw leftover</button>
-                <button className="btn tiny" onClick={() => curveAction('surplus')} disabled={!!busy}>Claim surplus</button>
-                <button className="btn tiny ghost" onClick={() => curveAction('transfer')} disabled={!!busy}>Transfer creator to delegate box</button>
-              </div>
+              <details className="detailBox">
+                <summary className="detailToggle">Creator and operator actions, after pool opening</summary>
+                <p className="sub">Only the creator or the receiver named in the locked rules can use these. Leftover tokens go to that receiver. Extra money in the curve can be claimed while the pool is ready to open. Creator transfer is a handover, not a rule change: the locked rules do not change.</p>
+                <div className="row">
+                  <button className="btn tiny" onClick={() => curveAction('leftover')} disabled={!!busy}>Withdraw leftover</button>
+                  <button className="btn tiny" onClick={() => curveAction('surplus')} disabled={!!busy}>Claim surplus</button>
+                  <button className="btn tiny ghost" onClick={() => curveAction('transfer')} disabled={!!busy}>Transfer creator to delegate box</button>
+                </div>
+              </details>
             </details>
           ) : <EmptyCurve text="Pick a launch in Discover to see its graduation state." />}
         </section>
@@ -1253,15 +1328,15 @@ export default function App() {
           <label className="field">Lock address (saved locks read automatically)<input placeholder="0x…" value={lockAddr} onChange={(e) => setLockAddr(e.target.value)} /></label>
           <div className="row">
             <button className="btn" onClick={() => readLock(lockAddr)} disabled={!!busy}>Read lock</button>
-            <button className="btn primary" onClick={account ? claimLock : connect} disabled={!!busy || (account ? (!lockState || lockState.claimable === 0n) : false)}>{account ? 'Claim unlocked tokens' : 'Connect wallet to claim'}</button>
+            <button className={account && lockState && account.toLowerCase() !== String(lockState.recipient).toLowerCase() ? 'btn ghost' : 'btn primary'} onClick={account ? claimLock : connect} disabled={!!busy || (account ? (!lockState || lockState.claimable === 0n) : false)}>{account ? 'Claim unlocked tokens' : 'Connect wallet to claim'}</button>
           </div>
-          <p className="sub" role="status">{busy ? `${busy}…` : error ? error : !lockState ? 'Reading the saved lock from chain…' : lockState.claimable === 0n ? 'Nothing is claimable yet. The next unlock date is on the board below.' : account ? 'Claim sends the unlocked amount to the recipient named in the lock. A simulation runs first.' : 'Connect the recipient wallet to claim. A simulation runs first.'}</p>
+          <p className="sub" role="status">{busy ? `${busy}…` : error ? error : !lockState ? 'Reading the saved lock from chain…' : lockState.claimable === 0n ? 'Nothing is claimable yet. The next unlock date is on the board below.' : account && account.toLowerCase() !== String(lockState.recipient).toLowerCase() ? `The recipient of this lock is ${short(lockState.recipient)}, not your connected wallet ${short(account)}. Claiming still sends the tokens to the recipient, never to you.` : account ? 'You are the recipient. Claim sends the unlocked amount to you. A simulation runs first.' : 'Connect the recipient wallet to claim. A simulation runs first.'}</p>
           <div className="unlockBoardSlot" aria-live="polite">
           {savedLocks.length > 0 && <div className="row">{savedLocks.map((a) => <button key={a} className="btn tiny ghost" onClick={() => readLock(a)}>{short(a)}</button>)}</div>}
           {lockState && (
             <div className="receiptBox">
               <p className="logline">Recipient <a href={addrUrl(lockState.recipient)} target="_blank" rel="noreferrer">{short(lockState.recipient)}</a> · token <a href={addrUrl(lockState.token)} target="_blank" rel="noreferrer">{short(lockState.token)}</a> · creator {short(lockState.creator)}</p>
-              <p className="logline">Total locked {humanUnits(lockState.totalAmount, boardDecimals)} {boardSymbol} · already claimed {humanUnits(lockState.totalClaimed, boardDecimals)} · claimable now <b>{humanUnits(lockState.claimable, boardDecimals)} {boardSymbol}</b> · still held {humanUnits(lockState.tokenBalance, boardDecimals)}</p>
+              <p className="logline">Total locked {humanUnits(lockState.totalAmount, boardDecimals)} {boardSymbol} · already claimed {humanUnits(lockState.totalClaimed, boardDecimals)} · claimable now <b>{humanUnits(lockState.claimable, boardDecimals)} {boardSymbol}</b> · held in the lock contract {humanUnits(lockState.tokenBalance, boardDecimals)} (that includes the claimable part above)</p>
               <details className="rawDetail"><summary>Exact chain numbers</summary><p className="mono">total {lockState.totalAmount.toString()} raw · claimed {lockState.totalClaimed.toString()} raw · claimable {lockState.claimable.toString()} raw · held {lockState.tokenBalance.toString()} raw</p></details>
               <p className="logline">First unlock {fmtDate(Number(lockState.cliffTime))} · then {lockState.numberOfPeriods} unlocks, one every {humanStr(String(Number(lockState.frequency) / 60))} minutes · ends {fmtDate(Number(lockState.endTime))}{lockState.completed ? ' · completed' : ''}{lockState.cancelled ? ' · cancelled' : ''}</p>
               <p className="sub">Only the recipient can claim, capped at the amount reviewed in this snapshot.</p>
@@ -1272,7 +1347,7 @@ export default function App() {
                     <p>Total locked<b>{fmtRaw(board.total)} {boardSymbol}</b></p>
                     <p>Claimed<b>{fmtRaw(board.claimed)} ({fmt(board.claimedPct)}%)</b></p>
                     <p>Claimable now<b>{fmtRaw(board.claimable)} ({fmt(board.claimablePct)}%)</b></p>
-                    <p>Still locked<b>{fmtRaw(board.remaining)} ({fmt(board.remainingPct)}%)</b></p>
+                    <p>Not yet unlocked<b>{fmtRaw(board.remaining)} ({fmt(board.remainingPct)}%)</b></p>
                     <p>First unlock<b>{board.cliffTime ? fmtDate(board.cliffTime) : 'none'}</b></p>
                     <p>Next unlock<b>{board.nextUnlock ? `${fmtRaw(board.nextUnlock.amount)} ${boardSymbol} on ${fmtDate(board.nextUnlock.time)} (${board.nextUnlock.kind === 'cliff' ? 'first unlock' : board.nextUnlock.kind})` : board.scheduleComplete ? 'schedule complete' : 'none scheduled'}</b></p>
                     <p>Schedule ends<b>{board.endTime ? fmtDate(board.endTime) : 'not read yet'}</b></p>
@@ -1290,7 +1365,9 @@ export default function App() {
             </div>
           )}
           </div>
-          <h2 className="stepHead">Create a separate team lock</h2>
+          <details className="detailBox">
+            <summary className="detailToggle">Advanced: create a separate team lock</summary>
+            <p className="sub">The covenant already locks the team share at pool opening. This separate lock is optional, for tokens you hold yourself, and is not part of the locked launch rules.</p>
           <label className="field">Recipient<input placeholder="0x…" value={newLock.recipient} onChange={(e) => setNewLock({ ...newLock, recipient: e.target.value })} /></label>
           <div className="row3">
             <label className="field">Amount (token)<input inputMode="decimal" value={newLock.amount} onChange={(e) => setNewLock({ ...newLock, amount: e.target.value })} /></label>
@@ -1300,12 +1377,13 @@ export default function App() {
           <label className="field">Every (minutes)<input inputMode="numeric" value={newLock.freqMinutes} onChange={(e) => setNewLock({ ...newLock, freqMinutes: e.target.value })} /></label>
           <p className="sub">10% at first unlock, the rest split evenly. Approval is for the exact amount only.</p>
           <button className="btn" onClick={account ? createLock : connect} disabled={!!busy}>{account ? 'Create team lock' : 'Connect wallet to create a lock'}</button>
+          </details>
         </section>
 
         )}
         {view === 'portfolio' && (<>
         <section className="card reveal" id="fees">
-          <h1 className="pageTitle" data-view-title tabIndex={-1}>Fees and wallet</h1>
+          <h1 className="pageTitle" data-view-title tabIndex={-1}>Portfolio</h1>
           <p className="sub">Creator and partner fees, split exactly as the locked rules say. Connect the earning wallet to claim. Testnet only, no real money.</p>
           {claimable ? claimable.map((r: any) => (
             <p key={r.label} className="logline">{r.label} {short(r.addr)} · claimable <b>{humanEth(r.weth)} WETH</b> · <b>{selected ? humanUnits(r.token, selected.decimals ?? 9) : '0'} {selected?.symbol}</b></p>
@@ -1316,8 +1394,11 @@ export default function App() {
             <button className="btn ghost" onClick={account ? () => claimFees('token') : connect} disabled={!!busy}>{account ? 'Claim my token fees' : 'Connect wallet to claim fees'}</button>
           </div>
           {(busy || error) && <p className="sub" role="status">{busy ? `${busy}…` : error}</p>}
-          <label className="field">Delegate or new creator address<input placeholder="0x…" value={delegate} onChange={(e) => setDelegate(e.target.value)} /></label>
-          <button className="btn" onClick={account ? setFeeDelegate : connect} disabled={!!busy}>{account ? 'Set fee claim delegate' : 'Connect wallet to set delegate'}</button>
+          <details className="detailBox">
+            <summary className="detailToggle">Advanced: fee claim delegate</summary>
+            <label className="field">Delegate address<input placeholder="0x…" value={delegate} onChange={(e) => setDelegate(e.target.value)} /></label>
+            <button className="btn" onClick={account ? setFeeDelegate : connect} disabled={!!busy}>{account ? 'Set fee claim delegate' : 'Connect wallet to set delegate'}</button>
+          </details>
           <p className="sub">Partner fees are claimed to the treasury, then the treasury decides what to do with them. No automatic reinvestment loop is promised.</p>
         </section>
 
@@ -1331,10 +1412,11 @@ export default function App() {
               <p className="sub">Position value and PnL are not shown: without a complete cost basis they would be invented numbers. Balances, claimable fees and vesting are read from chain.</p>
             </>
           ) : <p className="sub">Connect a wallet to see balances, claimable fees and your receipts. Discovery and reading locked rules work signed out.</p>}
-          <h3>Receipts</h3>
-          {log.length === 0 && <EmptyCurve text="Every simulation, approval and confirmed transaction will appear here with its explorer link." />}
-          {log.map((l, i) => (
-            <p key={i} className={l.ok ? 'logline' : 'logline bad'}>{l.text}{l.hash && <> · <a href={txUrl(l.hash)} target="_blank" rel="noreferrer">tx {short(l.hash)}</a></>}</p>
+          <h3>Receipts, explorer proof</h3>
+          <p className="sub">Only confirmed transactions are listed, each with its explorer link. Local notes without a transaction are not proof and are not shown here.</p>
+          {log.filter((l) => l.hash).length === 0 && <EmptyCurve text="Every confirmed transaction will appear here with its explorer link." />}
+          {log.filter((l) => l.hash).map((l, i) => (
+            <p key={i} className={l.ok ? 'logline' : 'logline bad'}>{l.at ? <span className="receiptTime">{new Date(l.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })} · </span> : <span className="receiptTime">earlier session · </span>}{l.text}{l.hash && <> · <a href={txUrl(l.hash)} target="_blank" rel="noreferrer">tx {short(l.hash)}</a></>}</p>
           ))}
         </section>
         </>)}
@@ -1361,7 +1443,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, and approvals are for the exact amount only.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.11.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
+        <p className="footerMeta">Aftercurve v0.12.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How the score works</h2>
@@ -1373,7 +1455,7 @@ export default function App() {
           <li><b>Team share held back</b><span>20 points</span></li>
           <li><b>Fee restraint</b><span>20 points</span></li>
         </ul>
-        <p className="sub">Flags call out free liquidity, a thin team lock, or heavy fees.</p>
+        <p className="sub">Vesting points scale with duration: 1 hour earns a quarter, 90 days earns full. With no liquidity locked for good, the score is capped at 54, below Solid, however long the vesting is. Flags call out free liquidity, short vesting, a thin team lock, or heavy fees.</p>
         <form method="dialog"><button className="btn primary">Got it</button></form>
       </dialog>
       <div className="toastLive" role="status" aria-live="polite">{toast && <div className="toast"><span className="toastSeal" aria-hidden="true">✓</span>{toast}</div>}</div>

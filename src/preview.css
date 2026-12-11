@@ -352,3 +352,8 @@
   :root[data-style="prisma"] .nav{position:fixed}
   :root[data-style="prisma"] .top{gap:8px}
 }
+
+/* v0.12.0: allocation patterns keep Prisma colours, legend readable. */
+:root[data-style="prisma"] .alloc.locked{background:linear-gradient(100deg,var(--teal),#0e7490)}
+:root[data-style="prisma"] .swatch.locked{background:linear-gradient(100deg,var(--teal),#0e7490)}
+:root[data-style="prisma"] .themeToggle{width:44px;height:44px;padding:0}

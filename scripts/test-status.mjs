@@ -1,7 +1,6 @@
 import assert from 'node:assert';
 import { promiseStatuses } from '../src/status.ts';
 import { buildCovenantUrl, parseCovenantLink } from '../src/link.ts';
-import { creatorAnalytics } from '../src/analytics.ts';
 import { isNonZeroAddress, sanitizeStoredTreasury, ZERO_ADDRESS } from '../src/address.ts';
 
 const PARTNER = '0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7';
@@ -75,28 +74,6 @@ assert.equal(parseCovenantLink('#covenant/token=0x123&curve=' + link.curve), nul
 assert.equal(parseCovenantLink(`#covenant/token=${link.token}&curve=${link.curve}&config=abc`), null);
 assert.deepEqual(parseCovenantLink(`#covenant/token=${link.token}&curve=${link.curve}`), { ...link, configId: '' });
 
-// Creator analytics: window label, average score denominator, stage split.
-const scored = { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true };
-const weak = { lpLockedPct: 0, lpVestingPct: 0, lpUnlockedPct: 100, lockedPctOfSupply: 0, creatorSharePct: 90, cliffFeeBps: 500, migrationFeeBps: 1000, hasCovenant: false };
-const a = creatorAnalytics([
-  { creator: '0xa', block: '100', status: 3, facts: scored },
-  { creator: '0xa', block: '200', status: 1, facts: weak },
-  { creator: '0xb', block: '300', status: 2 },
-]);
-assert.equal(a.totalLaunches, 3);
-assert.equal(a.totalMigrated, 1);
-assert.equal(a.totalCovenant, 1);
-assert.equal(a.scored, 2);
-assert.ok(a.avgScore > 0 && a.avgScore < 100);
-assert.deepEqual(a.stages, { trading: 1, ready: 1, migrated: 1, other: 0 });
-assert.ok(a.windowLabel.includes('latest 3 launches') && a.windowLabel.includes('not volume'));
-const rowA = a.rows.find((r) => r.creator === '0xa');
-assert.equal(rowA.launches, 2);
-assert.equal(rowA.scored, 2);
-assert.ok(rowA.avgScore !== null);
-assert.equal(a.rows.find((r) => r.creator === '0xb').avgScore, null);
-assert.equal(creatorAnalytics([]).avgScore, null);
-
 // Audit A-01/A-02: zero and demo recipients are never accepted.
 assert.equal(isNonZeroAddress(ZERO_ADDRESS), false);
 assert.equal(isNonZeroAddress(''), false);
@@ -107,4 +84,4 @@ assert.equal(sanitizeStoredTreasury(ZERO_ADDRESS, PARTNER), '');
 assert.equal(sanitizeStoredTreasury('', PARTNER), '');
 assert.equal(sanitizeStoredTreasury('0x1346479278d70C4FBaC34814Aa1011811A5Cd735', PARTNER), '0x1346479278d70C4FBaC34814Aa1011811A5Cd735');
 
-console.log('test-status OK', { avgScore: a.avgScore, window: a.windowLabel.slice(0, 60) });
+console.log('test-status OK');

@@ -56,7 +56,9 @@ token exists, and writes them into contracts.
   flags for high unlocked LP, low lock, missing team escrow, and heavy
   fees. It is never presented as a safety claim. Unit tests in
   `scripts/test-score.mjs` (`npm test`) pin the ACURVE proof covenant at
-  68/100 and a no-covenant config at 0.
+  55/100 (its demo vesting runs about 10 hours, and vesting points scale
+  with duration since v0.12.0) and a no-covenant config at 0. Without any
+  permanent LP lock the score is capped at 54, below Solid.
 - **Discovery search and sort**: name, symbol, token, curve, creator, or
   Config search, sorted by newest, graduation progress, or Covenant Score.
 - **Shareable covenant card**: one click copies a plain-text summary of
@@ -187,9 +189,10 @@ Explorer: https://sepolia-explorer.giwa.io
 ## Run it
 
 ```bash
-npm install
+npm ci          # exact locked dependencies, Node 24
+npm test        # unit tests, no network, no wallet
 npm run dev     # local development
-npm run build   # production build into dist/
+npm run build   # typecheck plus production build into dist/
 ```
 
 Node 24, React, Vite, TypeScript, `viem`, and `@ammora-protocol/sdk` pinned
@@ -296,3 +299,30 @@ before the verdict, trade preview clears when inputs change, dead
 Connect buttons now connect, Unlocks reads the saved lock
 automatically with reserved board height, and wallet account or
 chain changes clear balances and quotes.
+
+## v0.12.0 score honesty, operator folding, developer pass
+
+Feature audit fixes. The Covenant Score can no longer be gamed: vesting
+points scale with duration on a log scale (1 hour earns a quarter, 90
+days earns full), short vesting is flagged, and without any permanent LP
+lock the score is capped at 54, below the Solid grade. ACURVE reads
+55/100 under the honest formula because its demo vesting is about 10
+hours. The single featured launch is one card, not a carousel with dead
+arrows, and creator analytics left Discover. Operator actions (pool
+housekeeping, fee delegate, separate team lock, reusing an existing
+Config) live in folded Advanced sections, and reusing a Config requires
+reading its rules preview before launch unlocks. Watchlist cards show a
+status-changed badge, receipts list only confirmed transactions with
+explorer links, and the token page shows the full token address with a
+copy button and a plain impersonation warning: names can be copied,
+addresses cannot. Theme toggle is icon only. Allocation band segment
+widths are exactly their percentages, with a legend and patterns.
+Chain reads enrich all 24 launches with immutable-fact caching.
+
+Developer notes: pure logic lives in small modules (`score.ts`,
+`status.ts`, `unlock.ts`, `compare.ts`, `link.ts`, `address.ts`,
+`covenantFacts.ts`) each covered by `npm test` without network. Chain
+and SDK code is isolated in `chain.ts` and the lazy `heavy.ts` chunk.
+RPC reads batch, retry with delay, and only cache successes. CI runs
+`npm ci`, `npm test`, and `npm run build` on every push. Deploy is the
+`dist/` build pushed to the `gh-pages` branch.
