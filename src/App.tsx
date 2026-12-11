@@ -66,7 +66,7 @@ function useCountUp(target: number, ms = 900) {
 }
 
 function ScoreRing({ score, size = 76, label = 'Covenant Score' }: { score: number; size?: number; label?: string }) {
-  const shown = useCountUp(Math.max(0, Math.min(100, Math.round(score))));
+  const shown = Math.max(0, Math.min(100, Math.round(score)));
   const r = 30; const c = 2 * Math.PI * r;
   return (
     <div className="scoreRing" style={{ width: size, height: size }} role="img" aria-label={`${label} ${Math.round(score)} of 100`}>
@@ -88,33 +88,63 @@ function Progress({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-function HeroCurve() {
+/* Covenant curve chart: price is a formula of progress, graduation is a
+   threshold, and the covenant allocation sits under the axis. Scrub it. */
+function CovenantCurveChart({ initialPct = 72, title = 'The covenant curve' }: { initialPct?: number; title?: string }) {
+  const [pct, setPct] = useState(initialPct);
+  const W = 440, H = 330, L = 46, R = 414, T = 32, B = 252;
+  const priceAt = (p: number) => Math.pow(1 / (1 - 0.86 * p), 2);
+  const maxLog = Math.log10(priceAt(1));
+  const x = (p: number) => L + p * (R - L);
+  const y = (p: number) => B - (Math.log10(priceAt(p)) / maxLog) * (B - T);
+  const pts = Array.from({ length: 41 }, (_, i) => i / 40);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)} ${y(p).toFixed(1)}`).join(' ');
+  const area = `${line} L${R} ${B} L${L} ${B} Z`;
+  const p = pct / 100;
+  const stage = pct >= 100 ? 'Ready to migrate, covenant executes' : pct >= 80 ? 'Near graduation' : 'Trading on curve';
   return (
-    <div className="heroArt" aria-hidden="true">
-      <svg viewBox="0 0 520 340" role="presentation">
+    <div className="heroArt chartPanel">
+      <div className="chartHead">
+        <span className="chartTitle">{title}</span>
+        <span className="chartReadout" aria-live="polite">{pct}% to graduation · price {priceAt(p).toFixed(1)}x launch · {stage}</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Bonding curve chart. At ${pct} percent of the graduation threshold the price is ${priceAt(p).toFixed(1)} times the launch price. ${stage}.`}>
         <defs>
-          <linearGradient id="curveGrad" x1="0" y1="1" x2="1" y2="0">
+          <linearGradient id="chartGrad" x1="0" y1="1" x2="1" y2="0">
             <stop offset="0%" className="gradA" /><stop offset="62%" className="gradB" /><stop offset="100%" className="gradC" />
           </linearGradient>
-          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id="chartArea" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" className="areaA" /><stop offset="100%" className="areaB" />
           </linearGradient>
         </defs>
-        {[70, 130, 190, 250].map((y) => <line key={y} className="gridLine" x1="36" x2="484" y1={y} y2={y} />)}
-        <path className="curveArea" d="M36 286 C150 286 205 262 258 198 C312 132 352 92 418 84 L484 80 L484 310 L36 310 Z" fill="url(#areaGrad)" />
-        <path className="curveGhost" d="M36 300 C170 296 235 238 292 168 C345 104 405 66 484 58" />
-        <path className="curveMain" d="M36 286 C150 286 205 262 258 198 C312 132 352 92 418 84 L484 80" stroke="url(#curveGrad)" />
-        <circle className="curveDot dotStart" cx="36" cy="286" r="6" />
-        <circle className="curveDot dotMid" cx="258" cy="198" r="6" />
-        <g className="sealGroup">
-          <circle className="sealPulse" cx="452" cy="82" r="17" />
-          <circle className="sealCore" cx="452" cy="82" r="11" />
-          <path className="sealCheck" d="M446 82 l4.5 4.5 L459 77" />
+        {[1, 2, 4, 8, 16, 32].map((v) => {
+          const gy = B - (Math.log10(v) / maxLog) * (B - T);
+          return (<g key={v}><line className="gridLine" x1={L} x2={R} y1={gy} y2={gy} /><text className="axisLabel" x={L - 8} y={gy + 4} textAnchor="end">{v}x</text></g>);
+        })}
+        <path className="curveArea" d={area} fill="url(#chartArea)" />
+        <line className="thresholdLine" x1={R} x2={R} y1={T - 8} y2={B} />
+        <path className="chartCurve" d={line} stroke="url(#chartGrad)" />
+        <line className="crossLine" x1={x(p)} x2={x(p)} y1={y(p)} y2={B} />
+        <circle className="chartDot" cx={x(p)} cy={y(p)} r="7" />
+        <g className="sealGroup chartSeal">
+          <circle className="sealPulse" cx={R} cy={y(1)} r="16" />
+          <circle className="sealCore" cx={R} cy={y(1)} r="10" />
+          <path className="sealCheck" d={`M${R - 5} ${y(1)} l4 4 l7 -8`} />
         </g>
-        <text className="artLabel" x="36" y="330">launch</text>
-        <text className="artLabel" x="226" y="330">curve</text>
-        <text className="artLabel" x="402" y="330">graduation, promise sealed</text>
+        <text className="axisLabel strong" x={L} y={B + 22}>launch</text>
+        <text className="axisLabel" x={(L + R) / 2} y={B + 22} textAnchor="middle">reserve to threshold</text>
+        <text className="axisLabel strong thresholdLabel" x={R} y={B + 22} textAnchor="end">graduation</text>
+        <text className="axisLabel" x={L} y={20}>price vs launch, log scale</text>
       </svg>
+      <label className="scrubLabel">Scrub graduation progress
+        <input className="scrub" type="range" min={0} max={100} step={1} value={pct} aria-label="Graduation progress percent" onChange={(e) => setPct(Number(e.target.value))} />
+      </label>
+      <div className="allocBar" role="img" aria-label="Example covenant LP allocation: 60 percent permanent lock, 35 percent vesting, 5 percent unlocked">
+        <span className="alloc locked" style={{ width: '60%' }}>LP locked 60%</span>
+        <span className="alloc vesting" style={{ width: '35%' }}>vesting 35%</span>
+        <span className="alloc open" style={{ width: '5%' }} aria-hidden="true" />
+      </div>
+      <p className="chartNote">Example covenant split. Every launch carries its own, locked in its Config before the first trade.</p>
     </div>
   );
 }
@@ -163,14 +193,13 @@ export default function App() {
   const [sortBy, setSortBy] = useState<'new' | 'progress' | 'score'>('new');
   const [copiedKey, setCopiedKey] = useState('');
   const [toast, setToast] = useState('');
-  const [slide, setSlide] = useState(0);
+  const [railIdx, setRailIdx] = useState(0);
+  const railRef = useRef<HTMLDivElement>(null);
   const [showAllLaunches, setShowAllLaunches] = useState(false);
   const [detailOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 820);
-  const [slideDir, setSlideDir] = useState(1);
     const [scrollPct, setScrollPct] = useState(0);
   const [showTop, setShowTop] = useState(false);
   const scoreDialogRef = useRef<HTMLDialogElement>(null);
-  const touchXRef = useRef<number | null>(null);
   const showToast = (msg: string) => setToast(msg);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3400); return () => clearTimeout(t); }, [toast]);
   useEffect(() => {
@@ -605,9 +634,18 @@ export default function App() {
     const withCov = [...launches].filter((l) => l.facts?.hasCovenant).sort((a, b) => covenantScore(b.facts).score - covenantScore(a.facts).score).slice(0, 5);
     return withCov.length ? withCov : [demoLaunch];
   })();
-  const slideIdx = ((slide % featuredList.length) + featuredList.length) % featuredList.length;
-  const featured = featuredList[slideIdx];
-  const moveSlide = (d: number) => { setSlideDir(d); setSlide((v) => v + d); };
+  const scrollRailTo = (i: number) => {
+    const el = railRef.current; if (!el) return;
+    const card = el.children[Math.max(0, Math.min(i, el.children.length - 1))] as HTMLElement | undefined;
+    if (card) el.scrollTo({ left: card.offsetLeft - el.offsetLeft, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+  const scrollRail = (d: number) => scrollRailTo(railIdx + d);
+  const onRailScroll = () => {
+    const el = railRef.current; if (!el) return;
+    let best = 0, bestDist = Infinity;
+    Array.from(el.children).forEach((c, i) => { const dist = Math.abs((c as HTMLElement).offsetLeft - el.offsetLeft - el.scrollLeft); if (dist < bestDist) { bestDist = dist; best = i; } });
+    setRailIdx(Math.min(best, featuredList.length - 1));
+  };
   useEffect(() => {
     const onScroll = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
@@ -656,17 +694,17 @@ export default function App() {
       )}
       <header className="top">
         <div className="brand"><span className="curveMark" aria-hidden="true" /> Aftercurve</div>
-        <nav className="nav" aria-label="Main">
-          {([['discover', 'Discover'], ['create', 'Create'], ['token', 'Token'], ['unlocks', 'Unlocks'], ['portfolio', 'Portfolio']] as [View, string][]).map(([v, label]) => (
-            <button key={v} className={`navBtn ${view === v ? 'active' : ''}`} onClick={() => go(v)} aria-current={view === v ? 'page' : undefined}>{label}</button>
-          ))}
-        </nav>
         <div className="topmeta">
-          <span className="netPill" data-tip="Testnet only. No real funds."><span className="netDot" aria-hidden="true" />GIWA Sepolia · 91342{block ? ` · block ${Number(block).toLocaleString('en-US')}` : ''}</span>
+          <span className="netPill" data-tip="Testnet only. No real funds."><span className="netDot" aria-hidden="true" />GIWA Sepolia · 91342</span>
           <button className="btn ghost themeToggle" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}><span className="themeIcon" aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>{theme === 'dark' ? 'Light' : 'Dark'}</button>
-          <button className="btn ghost" onClick={connect} disabled={!!busy}>{account ? short(account) : 'Connect wallet'}</button>
+          <button className="btn ghost" onClick={connect} disabled={!!busy}>{account ? short(account) : <>Connect<span className="walletWord">{' wallet'}</span></>}</button>
         </div>
       </header>
+      <nav className="nav" aria-label="Main">
+        {([['discover', 'Discover'], ['create', 'Create'], ['token', 'Token'], ['unlocks', 'Unlocks'], ['portfolio', 'Portfolio']] as [View, string][]).map(([v, label]) => (
+          <button key={v} className={`navBtn ${view === v ? 'active' : ''}`} onClick={() => go(v)} aria-current={view === v ? 'page' : undefined}>{label}</button>
+        ))}
+      </nav>
 
       {view === 'discover' && (
       <section className="hero">
@@ -675,44 +713,65 @@ export default function App() {
         <h1>Lock the promise before the token exists.</h1>
         <p className="lede">Creators lock LP, team vesting, and fee recipients into an immutable covenant before launch. Buyers read it before they trade.</p>
         </div>
-        <HeroCurve />
+        <CovenantCurveChart />
         <div className="heroSearch">
           <span className="searchWrap"><input id="launchSearch" aria-label="Search launches" placeholder="Search token or Config" value={query} onChange={(e) => setQuery(e.target.value)} />{query ? <button className="clearSearch" aria-label="Clear search" onClick={() => setQuery('')}>×</button> : <kbd className="searchKbd" aria-hidden="true">/</kbd>}</span>
           <button className="btn primary" onClick={() => go('create')}>Create a covenant</button>
         </div>
-        <div className="carousel reveal" role="region" aria-roledescription="carousel" aria-label="Featured covenants"
-          onKeyDown={(e) => { if (e.key === 'ArrowRight') moveSlide(1); if (e.key === 'ArrowLeft') moveSlide(-1); }}
-          onTouchStart={(e) => { touchXRef.current = e.touches[0].clientX; }}
-          onTouchEnd={(e) => { const x0 = touchXRef.current; touchXRef.current = null; if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 44) moveSlide(dx < 0 ? 1 : -1); }}
-          tabIndex={0}>
-          <div className="featured" key={featured.curve + slideIdx} data-dir={slideDir}>
-            <div>
-              <p className="kicker">{featuredList.length > 1 ? `Featured covenant ${slideIdx + 1} of ${featuredList.length}` : 'Featured covenant · the only one right now'}</p>
-              <h2>{featured.symbol || short(featured.token)} <span className="sub">{featured.name || ''} · Config {featured.configId} · {featured.status !== undefined ? STATUS[featured.status] : 'status unread'}</span></h2>
-              {featured.facts?.hasCovenant && <p className="sub">Covenant Score {covenantScore(featured.facts).score}/100 · LP locked {fmt(featured.facts.lpLockedPct)}% · LP vesting {fmt(featured.facts.lpVestingPct)}% · team locked {fmt(featured.facts.lockedPctOfSupply)}%</p>}
-              {featured.progressBps !== undefined && featured.status !== 3 && <Progress pct={featured.progressBps / 100} label="Featured graduation progress" />}
-            </div>
-            {featured.facts?.hasCovenant && <span data-tip="Transparent score from on-chain Config facts. Not a safety claim."><ScoreRing score={covenantScore(featured.facts).score} /></span>}
-            <div className="featuredActions">
-              <button className="btn" onClick={() => selectLaunch(featured)}>Read its covenant</button>
-              <button className="btn tiny ghost" onClick={() => scoreDialogRef.current?.showModal()}>How the score works</button>
-            </div>
+        <div className="carousel railWrap reveal" role="region" aria-roledescription="carousel" aria-label="Featured covenants">
+          <div className="railHead">
+            <h2 className="railTitle">Featured covenants</h2>
+            <span className="railCount" aria-live="polite">{Math.min(railIdx + 1, featuredList.length)} of {featuredList.length}</span>
+            <span className="railBtns">
+              <button className="btn tiny ghost railBtn" aria-label="Previous featured covenant" disabled={featuredList.length < 2} onClick={() => scrollRail(-1)}>←</button>
+              <button className="btn tiny ghost railBtn" aria-label="Next featured covenant" disabled={featuredList.length < 2} onClick={() => scrollRail(1)}>→</button>
+            </span>
           </div>
-          {featuredList.length === 1 && (
-            <div className="carouselBar singleFeatured">
-              <span className="sub">Only one covenant qualifies as featured in the current window, so there is nothing to slide between yet. Carousel controls appear here as soon as a second covenant qualifies.</span>
-              <button className="btn tiny ghost" onClick={discover} disabled={discovering}>{discovering ? 'Reading chain…' : 'Refresh from chain'}</button>
-            </div>
-          )}
-          {featuredList.length > 1 && (
-            <div className="carouselBar">
-              <button className="btn tiny ghost" aria-label="Previous featured covenant" onClick={() => moveSlide(-1)}>← Prev</button>
-              <span className="dots" role="tablist" aria-label="Choose featured covenant">
-                {featuredList.map((l, i) => <button key={l.curve} role="tab" aria-selected={i === slideIdx} aria-label={`Featured ${i + 1}: ${l.symbol || short(l.token)}`} className={`dot ${i === slideIdx ? 'active' : ''}`} onClick={() => { setSlideDir(i > slideIdx ? 1 : -1); setSlide(i); }} />)}
-              </span>
-              <button className="btn tiny ghost" aria-label="Next featured covenant" onClick={() => moveSlide(1)}>Next →</button>
-            </div>
-          )}
+          <div className="rail" ref={railRef} tabIndex={0} aria-label="Featured covenant cards, scroll sideways"
+            onScroll={onRailScroll}
+            onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); scrollRail(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); scrollRail(-1); } }}>
+            {featuredList.map((l, i) => (
+              <article className="railCard featured" key={l.curve} role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${featuredList.length}: ${l.symbol || short(l.token)}`}>
+                <div className="railCardTop">
+                  <p className="kicker">#{i + 1} covenant · Config {l.configId}</p>
+                  <span className={`pill ${l.status === 3 ? 'fulfilled' : l.status === 1 ? 'active' : 'waiting'}`}>{l.status !== undefined ? STATUS[l.status] : 'reading chain…'}</span>
+                </div>
+                <h3 className="railSymbol">{l.symbol || short(l.token)} <span className="sub">{l.name || ''}</span></h3>
+                {l.facts?.hasCovenant ? (<>
+                  <div className="railScore">
+                    <span data-tip="Transparent score from on-chain Config facts. Not a safety claim."><ScoreRing score={covenantScore(l.facts).score} size={68} /></span>
+                    <span className="promiseChips">
+                      <span className="chip">LP locked {fmt(l.facts.lpLockedPct)}%</span>
+                      <span className="chip">LP vesting {fmt(l.facts.lpVestingPct)}%</span>
+                      <span className="chip">Team locked {fmt(l.facts.lockedPctOfSupply)}%</span>
+                    </span>
+                  </div>
+                  {l.progressBps !== undefined && l.status !== 3 && <Progress pct={l.progressBps / 100} label="Featured graduation progress" />}
+                </>) : <p className="sub">Covenant facts unread from chain yet. Refresh in a few seconds.</p>}
+                <div className="featuredActions">
+                  <button className="btn" onClick={() => selectLaunch(l)}>Read its covenant</button>
+                  <button className="btn tiny ghost" onClick={() => scoreDialogRef.current?.showModal()}>How the score works</button>
+                </div>
+              </article>
+            ))}
+            {featuredList.length === 1 && (
+              <article className="railCard ghostCard" aria-label="Next featured slot">
+                <p className="kicker">Next featured slot</p>
+                <h3 className="railSymbol">Your covenant here</h3>
+                <p className="sub">Only one covenant qualifies in the current window. The next launch with a readable covenant takes this slot, ranked by Covenant Score.</p>
+                <div className="featuredActions">
+                  <button className="btn" onClick={() => go('create')}>Create a covenant</button>
+                  <button className="btn tiny ghost" onClick={discover} disabled={discovering}>{discovering ? 'Reading chain…' : 'Refresh from chain'}</button>
+                </div>
+              </article>
+            )}
+          </div>
+          <div className="railFoot">
+            <span className="dots" aria-label="Choose featured covenant">
+              {featuredList.map((l, i) => <button key={l.curve} aria-label={`Featured ${i + 1}: ${l.symbol || short(l.token)}`} aria-current={i === railIdx ? 'true' : undefined} className={`dot ${i === railIdx ? 'active' : ''}`} onClick={() => scrollRailTo(i)} />)}
+            </span>
+            <span className="railProgress" aria-hidden="true"><span style={{ width: `${featuredList.length < 2 ? 100 : ((railIdx + 1) / featuredList.length) * 100}%` }} /></span>
+          </div>
         </div>
         <div className="timeline reveal">
           {['Write the covenant', 'Read it before trading', 'Watch graduation execute it'].map((s, i) => (
@@ -743,7 +802,7 @@ export default function App() {
               <div key={l.curve} className={`launch reveal ${selected?.curve === l.curve ? 'active' : ''}`}>
                 <button className="launchMain" onClick={() => selectLaunch(l)}>
                   <b>{l.symbol || short(l.token)}</b><span>{l.name || 'Token'} · Config {l.configId}</span>
-                  <span>{l.status !== undefined ? STATUS[l.status] : 'Status unread'}{l.progressBps !== undefined && l.status !== 3 ? ` · graduation ${(l.progressBps / 100).toFixed(1)}%` : ''}</span>
+                  <span>{l.status !== undefined ? STATUS[l.status] : 'Reading chain…'}{l.progressBps !== undefined && l.status !== 3 ? ` · graduation ${(l.progressBps / 100).toFixed(1)}%` : ''}</span>
                   {l.progressBps !== undefined && l.status !== 3 && <Progress pct={l.progressBps / 100} label={`Graduation progress for ${l.symbol || 'token'}`} />}
                   {l.facts?.hasCovenant
                     ? <span className="seal">Covenant Score {covenantScore(l.facts).score}/100 · LP locked {fmt(l.facts.lpLockedPct)}% · LP vesting {fmt(l.facts.lpVestingPct)}% · team locked {fmt(l.facts.lockedPctOfSupply)}%</span>
@@ -843,6 +902,17 @@ export default function App() {
               </div>
               <p className="sub">Compounding fee is fixed at 0 in concentrated graduation. The SDK validator rejects any other value, so Aftercurve shows that instead of promising a compounding loop it cannot execute.</p>
             </div>)}
+            <aside className="receiptBox createAside" aria-label="Covenant summary so far">
+              <h3>Your covenant so far</h3>
+              <p className="sub">Fields start from a balanced example. Edit anything, nothing locks until step 3.</p>
+              <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score} label="Preview Covenant Score" />
+              <p className="logline"><b>{tokenSymbol || 'TOKEN'}</b> · LP locked {cov.lp.partnerLocked + cov.lp.creatorLocked}% · vesting {cov.lp.partnerVesting + cov.lp.creatorVesting}% · unlocked {cov.lp.partnerUnlocked}% · team locked {cov.lockedPct}% of supply</p></div>
+              <div className="allocBar" aria-hidden="true">
+                <span className="alloc locked" style={{ width: `${cov.lp.partnerLocked + cov.lp.creatorLocked}%` }}>locked</span>
+                <span className="alloc vesting" style={{ width: `${cov.lp.partnerVesting + cov.lp.creatorVesting}%` }}>vesting</span>
+                <span className="alloc open" style={{ width: `${cov.lp.partnerUnlocked}%` }} />
+              </div>
+            </aside>
           </div>
           )}
           {createStep === 3 && (<>
@@ -888,6 +958,7 @@ export default function App() {
               <p className="sub">Public covenant page. Every number below is read from chain.</p>
               {curveState && progress && curveState.status !== 3 && <Progress pct={progress.progressBps / 100} label="Graduation progress" />}
               {curveState && <p className="sub">Status <b>{STATUS[curveState.status] ?? curveState.status}</b> · fee {curveState.currentFeeBps / 100}% · quote reserve {formatEther(curveState.quoteReserve)} WETH · threshold {formatEther(curveState.migrationQuoteThreshold)} WETH{progress && curveState.status !== 3 ? ` · graduation ${(progress.progressBps / 100).toFixed(2)}%` : ''}{remaining !== null ? ` · still needs ${formatEther(remaining as bigint)} WETH net` : ''}</p>}
+              {curveState && <CovenantCurveChart key={selected.curve + curveState.status} title={`${displaySymbol || 'Token'} on its curve`} initialPct={curveState.status === 3 ? 100 : Math.round((progress?.progressBps ?? 0) / 100)} />}
               {facts && (
                 <div className="receiptBox tokenSummary">
                   <div className="scoreRow"><ScoreRing score={covenantScore(facts).score} /><div>
@@ -1049,7 +1120,7 @@ export default function App() {
         )}
         {view === 'portfolio' && (<>
         <section className="card reveal" id="fees">
-          <h1 className="pageTitle">Fee center</h1>
+          <h1 className="pageTitle">Portfolio</h1>
           <p className="sub">Creator and partner fees, split exactly as the covenant says. Connect the earning wallet to claim.</p>
           {claimable ? claimable.map((r: any) => (
             <p key={r.label} className="logline">{r.label} {short(r.addr)} · claimable <b>{formatEther(r.weth)} WETH</b> · <b>{selected ? formatUnits(r.token, selected.decimals ?? 9) : '0'} {selected?.symbol}</b></p>
@@ -1103,7 +1174,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.9.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
+        <p className="footerMeta">Aftercurve v0.10.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How Covenant Score works</h2>

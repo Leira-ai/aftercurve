@@ -398,3 +398,101 @@ footer .brand{view-transition-name:none}
   .heroSearch{margin-left:0;margin-right:0;width:100%}
   .pageTitle{font-size:26px}
 }
+
+/* Putaran 2 (11 Des 2026): navbar out of header, covenant curve chart, rail.
+   Navbar bug proven at 390: nav x12 w390 clipped right, header 108px two
+   rows. Fixed nav inside sticky backdrop-filter header is also trapped in
+   some WebViews, so nav is now a sibling of header. */
+.top{flex-wrap:nowrap}
+@media(min-width:1151px){
+  .nav{position:fixed;top:25px;left:50%;transform:translateX(-50%);z-index:80;margin:0;flex-wrap:nowrap}
+}
+@media(min-width:901px) and (max-width:1150px){
+  .nav{position:sticky;top:92px;z-index:70;width:fit-content;margin:10px auto 0;padding:4px;border:1.5px solid var(--line);border-radius:999px;background:var(--card);flex-wrap:nowrap}
+}
+@media(max-width:900px){
+  .nav{width:auto;left:12px;right:12px}
+  .top{gap:8px}
+  .brand{font-size:20px;gap:7px}
+  .curveMark{width:26px}
+  .topmeta{gap:6px}
+  .topmeta .btn{padding:10px 12px;font-size:13.5px}
+  .walletWord{display:none}
+  .themeToggle{font-size:0;min-width:44px;justify-content:center}
+  .themeToggle .themeIcon{font-size:16px;margin:0}
+}
+/* Covenant curve chart */
+.chartPanel{padding:16px 18px 14px}
+.chartHead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline;margin-bottom:4px}
+.chartTitle{font-weight:800;font-size:16px}
+.chartReadout{color:var(--muted);font-size:13.5px;font-variant-numeric:tabular-nums}
+.chartPanel svg{width:100%;height:auto;display:block}
+.axisLabel{fill:var(--muted);font-size:13px;font-weight:650}
+.axisLabel.strong{fill:var(--ink);font-weight:800}
+.thresholdLabel{fill:var(--amber)}
+.thresholdLine{stroke:var(--amber);stroke-width:2;stroke-dasharray:5 6;opacity:.9}
+.crossLine{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:3 5;opacity:.7}
+.chartCurve{fill:none;stroke-width:4.5;stroke-linecap:round;stroke-dasharray:900;stroke-dashoffset:900;animation:drawCurve 1.4s .15s cubic-bezier(.55,0,.2,1) forwards}
+.chartDot{fill:var(--card);stroke:var(--teal);stroke-width:4}
+.chartSeal{opacity:1;animation:none}
+.scrubLabel{display:grid;gap:2px;font-size:13.5px;font-weight:700;color:var(--muted);margin-top:6px}
+.scrub{width:100%;min-height:44px;margin:0;accent-color:var(--teal);cursor:pointer}
+.allocBar{display:flex;height:34px;border-radius:10px;overflow:hidden;border:1.5px solid var(--line);margin-top:8px;font-size:12.5px;font-weight:800}
+.alloc{display:flex;align-items:center;padding:0 10px;white-space:nowrap;overflow:hidden}
+.alloc.locked{background:var(--teal);color:var(--onTeal)}
+.alloc.vesting{background:var(--tealSoft);color:var(--ink)}
+.alloc.open{background:var(--amberSoft)}
+.chartNote{color:var(--muted);font-size:13px;line-height:1.5;margin:8px 0 0}
+@media(max-width:900px){.heroArt svg{height:auto}.chartPanel{padding:14px}}
+@media(prefers-reduced-motion:reduce){.chartCurve{animation:none;stroke-dashoffset:0}}
+/* Featured rail: scroll-snap, next card peeks, no autoplay */
+.railWrap{display:grid;gap:10px}
+.railHead{display:flex;align-items:center;gap:12px}
+.railTitle{margin:0;font-size:22px}
+.railCount{color:var(--muted);font-weight:750;font-variant-numeric:tabular-nums}
+.railBtns{margin-left:auto;display:flex;gap:8px}
+.railBtn{width:44px;height:44px;padding:0;font-size:18px}
+.railBtn:disabled{opacity:.38}
+.rail{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-inline:contain;padding:4px 2px 10px;scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.rail:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:16px}
+.railCard{scroll-snap-align:start;flex:0 0 min(560px,86%);display:grid;gap:10px;align-content:start;margin:0}
+.railCardTop{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.railSymbol{font-size:30px;margin:0}
+.railScore{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.promiseChips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1.5px solid var(--line);border-radius:999px;padding:7px 12px;font-size:13.5px;font-weight:750;background:var(--surface)}
+.ghostCard{border:2px dashed var(--line);border-radius:18px;padding:20px;background:transparent;box-shadow:none}
+.railFoot{display:flex;align-items:center;gap:14px}
+.railProgress{flex:1;height:6px;border-radius:999px;background:var(--surface);overflow:hidden}
+.railProgress span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--teal),var(--amber));transition:width .35s}
+.dot{width:44px;height:44px}
+@media(max-width:560px){.railCard{flex-basis:86%}.railSymbol{font-size:26px}.dot{width:44px}}
+@media(prefers-reduced-motion:reduce){.railProgress span{transition:none}}
+@media(max-width:420px){
+  .top{padding-left:12px;padding-right:12px;gap:6px}
+  .brand{font-size:18px}
+  .curveMark{width:22px}
+  .topmeta .btn{padding:10px 10px}
+}
+
+/* Browser findings 11 Des: navbar must never wrap when chain data lands,
+   bottom nav must not cover content, desktop uses more width. */
+.top{flex-wrap:nowrap}
+.topmeta{min-width:0}
+.netPill{flex:none}
+.page{max-width:1320px}
+html{scroll-padding-bottom:110px}
+@media(max-width:900px){
+  .page{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+  .railFoot{margin-bottom:4px}
+}
+.axisLabel{font-size:15px}
+.createAside{align-self:start;position:sticky;top:96px}
+@media(max-width:820px){.createAside{position:static}}
+.railCard{min-height:308px}
+.railTitle{white-space:nowrap}
+.railCount{white-space:nowrap}
+@media(max-width:560px){.railTitle{font-size:20px}}
+.chartHead{display:grid;gap:2px}
+.sealPulse{transform-origin:center}

@@ -7,10 +7,10 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 let fail = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok' : 'FAIL'} ${name}`); if (!ok) fail++; };
 
-check('version 0.9.0', pkg.version === '0.9.0');
+check('version 0.10.0', pkg.version === '0.10.0');
 check('carousel region with roledescription', app.includes('aria-roledescription="carousel"'));
 check('carousel keyboard arrows', app.includes("e.key === 'ArrowRight'") && app.includes("e.key === 'ArrowLeft'"));
-check('carousel touch swipe', app.includes('onTouchStart') && app.includes('onTouchEnd'));
+check('carousel scroll snap rail', css.includes('scroll-snap-type:x mandatory'));
 check('carousel manual only, no autoplay', !app.includes('setInterval') && !app.includes('carouselPaused'));
 check('carousel dots and prev next', app.includes('className="dots"') && app.includes('Previous featured covenant') && app.includes('Next featured covenant'));
 check('reduced motion respected in css', css.includes('prefers-reduced-motion'));
@@ -34,6 +34,6 @@ check('reduced motion block', css.includes('@media(prefers-reduced-motion:reduce
 check('favicon and manifest', idx.includes('favicon.svg') && idx.includes('site.webmanifest'));
 check('og image large card', idx.includes('og.png') && idx.includes('summary_large_image'));
 check('theme color both modes', (idx.match(/theme-color/g) || []).length >= 2);
-check('footer grid', app.includes('footerGrid') && app.includes('v0.9.0'));
+check('footer grid', app.includes('footerGrid') && app.includes('v0.10.0'));
 if (fail) { console.error(`${fail} styling checks failed`); process.exit(1); }
 console.log('styling checks passed');

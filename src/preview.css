@@ -324,3 +324,18 @@
 @media(max-width:560px){:root[data-style="prisma"] .featured{min-height:286px}}
 :root[data-style="prisma"] ::placeholder{color:#a9b7d9;opacity:1}
 :root[data-style="prisma"][data-theme="light"] ::placeholder{color:#47557a;opacity:1}
+
+/* Putaran 2: chart and rail in Prisma Malam, facet must not cover the seal */
+:root[data-style="prisma"] .chartPanel:after{width:44px;height:44px;opacity:.55}
+:root[data-style="prisma"] .chartCurve{filter:drop-shadow(0 0 10px var(--glow))}
+:root[data-style="prisma"] .chartDot{stroke:var(--gold);fill:var(--card)}
+:root[data-style="prisma"] .alloc.locked{background:linear-gradient(100deg,var(--teal),#0e7490);color:#ffffff}
+:root[data-style="prisma"] .ghostCard{background:color-mix(in srgb,var(--card) 55%,transparent);backdrop-filter:blur(10px)}
+:root[data-style="prisma"] .railCard.featured{min-height:0}
+@media(max-width:900px){:root[data-style="prisma"] .top{backdrop-filter:none}}
+@media(max-width:420px){
+  :root[data-style="prisma"] .top{padding:8px 12px;gap:6px;flex-wrap:nowrap}
+  :root[data-style="prisma"] .brand{font-size:18px}
+}
+:root[data-style="prisma"] .chartPanel svg{max-height:308px}
+@media(max-width:900px){:root[data-style="prisma"] .chartPanel svg{max-height:248px}}
