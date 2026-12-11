@@ -274,3 +274,25 @@ verified against the SDK catalog by scripts/test-constants.mjs, which
 also checks the pure unit formatters against viem. A supply-chain audit
 (Trail of Bits supply-chain-risk-auditor) found no known advisory in the
 9 direct or 125 transitive locked packages.
+
+## v0.11.0 plain language and honesty fixes
+
+Round 3 audit fixes, Prisma Malam look unchanged. The hero now says
+token launchpad in plain words with a visible testnet, no real money
+label, Create a token and See a graduated example actions, and an
+example chart titled Example: how graduation works. Scores carry
+their meaning where they appear: out of 100, higher means more is
+locked, not a safety guarantee. Statuses read Selling on launch
+curve, Ready to open pool, and Pool open. Discover rows that have
+not been read yet say so instead of claiming no covenant facts, and
+unread symbols are labelled instead of showing a raw address. The
+token curve uses real progress and the token's own allocation split,
+derived state is cleared when the token changes, and fee claims are
+blocked when the vault on screen belongs to another token. Numbers
+are human formatted everywhere with raw units in exact-number
+details. Create validates per step with messages under fields,
+presets show locked and free percents, step 3 shows the summary
+before the verdict, trade preview clears when inputs change, dead
+Connect buttons now connect, Unlocks reads the saved lock
+automatically with reserved board height, and wallet account or
+chain changes clear balances and quotes.

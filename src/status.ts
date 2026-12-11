@@ -41,11 +41,11 @@ export type StatusClaimRow = { label: string; weth: bigint; token: bigint };
 
 export const STATUS_LABEL: Record<PromiseStatus, string> = {
   promised: 'Promised',
-  waiting: 'Waiting for graduation',
+  waiting: 'Waiting for pool to open',
   active: 'Active',
   fulfilled: 'Fulfilled',
   unlocked: 'Unlocked on schedule',
-  unsupported: 'Not supported by SDK',
+  unsupported: 'Not offered here yet',
 };
 
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -71,70 +71,70 @@ export function promiseStatuses(input: {
   // 1. Fee recipient immutable: bound in the Config at registration, so it is
   // active from the first trade, not something graduation switches on.
   if (!facts) {
-    rows.push(row('feeRecipient', 'Fee recipient immutable', 'waiting',
-      'Config not read yet. The recipient is fixed in the immutable Config; read it to verify.', 'Waiting for Config read'));
+    rows.push(row('feeRecipient', 'Fee recipient cannot change', 'waiting',
+      'Config not read yet. The recipient is fixed in the immutable Config; read it to verify.', 'Launch rules could not be read yet'));
   } else if (isSet(facts.partnerRecipient)) {
-    rows.push(row('feeRecipient', 'Fee recipient immutable', 'active',
-      `Partner recipient ${facts.partnerRecipient} is fixed in the Config. Creator takes ${pct(facts.creatorSharePct)} of non-protocol fees.`));
+    rows.push(row('feeRecipient', 'Fee recipient cannot change', 'active',
+      `Partner recipient ${facts.partnerRecipient} is fixed in the Config. Creator takes ${pct(facts.creatorSharePct)} of trading fees.`));
   } else {
-    rows.push(row('feeRecipient', 'Fee recipient immutable', 'promised',
-      `No partner recipient set in Config. Creator share is ${pct(facts.creatorSharePct)} of non-protocol fees.`));
+    rows.push(row('feeRecipient', 'Fee recipient cannot change', 'promised',
+      `No partner recipient set in Config. Creator share is ${pct(facts.creatorSharePct)} of trading fees.`));
   }
 
   // 2. LP permanent lock: executes at migration, then never unlocks.
   if (!facts) {
-    rows.push(row('lpLock', 'LP permanent lock', 'waiting', 'Config not read yet.', 'Waiting for Config read'));
+    rows.push(row('lpLock', 'Liquidity locked for good', 'waiting', 'Config not read yet.', 'Launch rules could not be read yet'));
   } else if (facts.lpLockedPct <= 0) {
-    rows.push(row('lpLock', 'LP permanent lock', 'unsupported',
-      '0% of graduated LP is permanently locked in this Config.', 'Not promised'));
+    rows.push(row('lpLock', 'Liquidity locked for good', 'unsupported',
+      '0% of pool liquidity is locked for good in these launch rules.', 'Not promised'));
   } else if (!migrated) {
-    rows.push(row('lpLock', 'LP permanent lock', 'waiting',
-      `${pct(facts.lpLockedPct)} of graduated LP locks permanently when migration executes.`));
+    rows.push(row('lpLock', 'Liquidity locked for good', 'waiting',
+      `${pct(facts.lpLockedPct)} of pool liquidity locks for good when the pool opens.`));
   } else {
-    rows.push(row('lpLock', 'LP permanent lock', 'fulfilled',
-      `${pct(facts.lpLockedPct)} of graduated LP was permanently locked by the migration transaction. It has no unlock date.`));
+    rows.push(row('lpLock', 'Liquidity locked for good', 'fulfilled',
+      `${pct(facts.lpLockedPct)} of pool liquidity was locked for good by the pool opening transaction. It has no unlock date.`));
   }
 
   // 3. LP vesting: schedule starts at migration. The token lock read in the
   // vesting center is the team escrow, not the LP vesting position, so this
   // row never borrows its numbers.
   if (!facts) {
-    rows.push(row('lpVesting', 'LP vesting', 'waiting', 'Config not read yet.', 'Waiting for Config read'));
+    rows.push(row('lpVesting', 'Liquidity released over time', 'waiting', 'Config not read yet.', 'Launch rules could not be read yet'));
   } else if (facts.lpVestingPct <= 0) {
-    rows.push(row('lpVesting', 'LP vesting', 'unsupported',
-      '0% of graduated LP vests in this Config.', 'Not promised'));
+    rows.push(row('lpVesting', 'Liquidity released over time', 'unsupported',
+      '0% of pool liquidity is released over time in these launch rules.', 'Not promised'));
   } else if (!migrated) {
-    rows.push(row('lpVesting', 'LP vesting', 'waiting',
-      `${pct(facts.lpVestingPct)} of graduated LP vests on the Config schedule after migration.`));
+    rows.push(row('lpVesting', 'Liquidity released over time', 'waiting',
+      `${pct(facts.lpVestingPct)} of pool liquidity is released over time after the pool opens.`));
   } else {
-    rows.push(row('lpVesting', 'LP vesting', 'active',
-      `${pct(facts.lpVestingPct)} of graduated LP is vesting on the Config schedule since migration.`));
+    rows.push(row('lpVesting', 'Liquidity released over time', 'active',
+      `${pct(facts.lpVestingPct)} of pool liquidity has been releasing over time since the pool opened.`));
   }
 
   // 4. Team escrow: created by the graduation adapter; the lock state, when
   // read for this token, is the proof of where the schedule stands.
   if (!facts) {
-    rows.push(row('teamEscrow', 'Team vesting escrow', 'waiting', 'Config not read yet.', 'Waiting for Config read'));
+    rows.push(row('teamEscrow', 'Team share held back', 'waiting', 'Config not read yet.', 'Launch rules could not be read yet'));
   } else if (facts.lockedPctOfSupply <= 0) {
-    rows.push(row('teamEscrow', 'Team vesting escrow', 'unsupported',
+    rows.push(row('teamEscrow', 'Team share held back', 'unsupported',
       'No team allocation is escrowed in this Config.', 'Not promised'));
   } else if (!migrated) {
-    rows.push(row('teamEscrow', 'Team vesting escrow', 'waiting',
-      `${pct(facts.lockedPctOfSupply)} of supply is escrowed for the creator at graduation, cliff then periods.`));
+    rows.push(row('teamEscrow', 'Team share held back', 'waiting',
+      `${pct(facts.lockedPctOfSupply)} of supply is held back for the creator when the pool opens, first unlock then periods.`));
   } else if (lockState && (lockState.completed || (lockState.totalAmount > 0n && lockState.totalClaimed >= lockState.totalAmount))) {
-    rows.push(row('teamEscrow', 'Team vesting escrow', 'unlocked',
-      'Escrow schedule completed: the full locked amount has been claimed.'));
+    rows.push(row('teamEscrow', 'Team share held back', 'unlocked',
+      'Unlock schedule completed: the full held back amount has been claimed.'));
   } else if (lockState && lockState.claimable > 0n) {
-    rows.push(row('teamEscrow', 'Team vesting escrow', 'unlocked',
-      `${lockState.claimable.toString()} raw units are claimable now under the schedule; the rest stays locked.`));
+    rows.push(row('teamEscrow', 'Team share held back', 'unlocked',
+      'Some held back tokens are claimable now under the schedule. The rest stays locked. See the unlock schedule for the amount.'));
   } else if (lockState?.cancelled) {
-    rows.push(row('teamEscrow', 'Team vesting escrow', 'active',
-      'Escrow lock read on chain reports cancelled. Read the lock board for the exact amounts.'));
+    rows.push(row('teamEscrow', 'Team share held back', 'active',
+      'The lock read on chain reports cancelled. Read the unlock board for the exact amounts.'));
   } else {
-    rows.push(row('teamEscrow', 'Team vesting escrow', 'active',
+    rows.push(row('teamEscrow', 'Team share held back', 'active',
       lockState
-        ? 'Escrow is vesting; nothing is claimable at the last lock read.'
-        : 'Escrow was created at migration. Read the token lock to see the live schedule.'));
+        ? 'Tokens are unlocking on schedule. Nothing is claimable at the last read.'
+        : 'The lock was created when the pool opened. Read the unlock schedule to see it live.'));
   }
 
   // 5. Fee claim: fees accrue to fixed recipients; claimable rows are read
@@ -145,7 +145,7 @@ export function promiseStatuses(input: {
       'Fees accrue to the Config recipients once trading starts.'));
   } else if (due.length) {
     rows.push(row('feeClaim', 'Fee claim', 'active',
-      due.map((r) => `${r.label}: ${r.weth.toString()} raw WETH, ${r.token.toString()} raw token claimable`).join('; ') + '.'));
+      due.map((r) => `${r.label} has fees claimable`).join('; ') + '. Amounts are on the Fees and wallet page.'));
   } else if (claimable) {
     rows.push(row('feeClaim', 'Fee claim', 'active',
       'Fee vault read: nothing claimable for the checked wallets yet.'));
@@ -159,11 +159,11 @@ export function promiseStatuses(input: {
   // 6. Graduated pool swap: readable, not tradable here while the SDK
   // catalog refuses the auto-route concentrated factory on chain 91342.
   if (!migrated) {
-    rows.push(row('swapPool', 'Swap in graduated pool', 'waiting',
-      'No graduated pool exists until migration executes.'));
+    rows.push(row('swapPool', 'Swap in opened pool', 'waiting',
+      'No pool exists until it opens.'));
   } else {
-    rows.push(row('swapPool', 'Swap in graduated pool', 'unsupported',
-      `Pool ${isSet(curveState?.canonicalPool) ? curveState!.canonicalPool : '(address unread)'} is readable here, but SDK 0.4.2 refuses its factory as unsupported on chain 91342, so swapping is not offered.`));
+    rows.push(row('swapPool', 'Swap in opened pool', 'unsupported',
+      `Pool ${isSet(curveState?.canonicalPool) ? curveState!.canonicalPool : '(address not read yet)'} is readable here, but swapping in it is not offered yet.`));
   }
 
   return rows;

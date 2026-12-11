@@ -15,5 +15,5 @@ const max = covenantScore({ lpLockedPct: 100, lpVestingPct: 0, lpUnlockedPct: 0,
 assert.equal(max.score, 80); // lock 40 + team 20 + fees 20, no vesting points
 
 const summary = covenantSummary('Aftercurve', 'ACURVE', 186, acurve);
-assert.ok(summary.includes('Config 186') && summary.includes('not a safety claim'));
+assert.ok(summary.includes('Config 186') && summary.includes('Not a safety guarantee'));
 console.log('test-score OK', { acurve: a.score, weak: weak.score, max: max.score });

@@ -34,7 +34,7 @@ rows = byKey(promiseStatuses({
 assert.equal(rows.lpLock.status, 'fulfilled');
 assert.equal(rows.lpVesting.status, 'active');
 assert.equal(rows.teamEscrow.status, 'active');
-assert.ok(rows.feeClaim.detail.includes('10 raw WETH'));
+assert.ok(rows.feeClaim.detail.includes('has fees claimable'));
 assert.equal(rows.swapPool.status, 'unsupported');
 assert.ok(rows.swapPool.detail.includes(POOL));
 

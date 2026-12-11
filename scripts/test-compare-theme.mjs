@@ -11,10 +11,10 @@ const strong = { curve: 'a', status: 3, facts: { lpLockedPct: 60, lpVestingPct: 
 const bare = { curve: 'b', status: 1, progressBps: 2500 };
 const rows = compareRows([strong, bare]);
 assert.equal(rows.length, 10);
-assert.equal(rows[0].values[0], 'Migrated');
-assert.equal(rows[1].values[1], '25.0%');
+assert.equal(rows[0].values[0], 'Pool open');
+assert.equal(rows[1].values[1], '25%');
 assert.ok(rows[2].values[0].includes('/100'));
-assert.equal(rows[2].values[1], 'no covenant facts');
+assert.equal(rows[2].values[1], 'launch rules could not be read yet');
 assert.equal(rows[9].values[0], 'none');
 
 assert.equal(resolveTheme('system', true), 'dark');

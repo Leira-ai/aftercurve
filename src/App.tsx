@@ -20,7 +20,7 @@ import { PREVIEW_STYLES, parsePreviewStyle, previewDefaultTheme, resolveStyle } 
 let heavyCache: Promise<any> | null = null;
 const heavy = () => (heavyCache ??= import('./heavy'));
 
-type Launch = { token: Address; curve: Address; configId: string; creator: Address; block: string; name?: string; symbol?: string; decimals?: number; status?: number; progressBps?: number; facts?: any; quoteReserve?: string; threshold?: string };
+type Launch = { token: Address; curve: Address; configId: string; creator: Address; block: string; name?: string; symbol?: string; decimals?: number; status?: number; progressBps?: number; facts?: any; quoteReserve?: string; threshold?: string; readState?: 'reading' | 'read' | 'failed'; factsState?: 'reading' | 'read' | 'none' | 'failed' };
 type LogLine = { text: string; hash?: string; ok?: boolean };
 
 // Filled from the verified testnet run in scripts/proof.json. Empty until then.
@@ -29,7 +29,28 @@ const DEMO = { token: '0xdFD5CD0ED1C30FD81768863de2dDeB1CccD63AEc', curve: '0x7d
 function load<T>(k: string, d: T): T { try { const v = localStorage.getItem('aftercurve:' + k); return v ? JSON.parse(v) : d; } catch { return d; } }
 function save(k: string, v: unknown) { try { localStorage.setItem('aftercurve:' + k, JSON.stringify(v)); } catch { /* cache only */ } }
 const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
-const STATUS = ['Uninitialized', 'Trading on curve', 'Ready to migrate', 'Migrated'];
+const STATUS = ['Not started yet', 'Selling on launch curve', 'Ready to open pool', 'Pool open'];
+const SCORE_LABEL = 'Score is out of 100. Higher means more is locked. It is not a safety guarantee.';
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* Human numbers first; raw units live in detail disclosures only. */
+function humanUnits(v: bigint, decimals: number): string {
+  const raw = formatUnits(v, decimals);
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return raw;
+  if (n !== 0 && Math.abs(n) < 0.000001) return '<0.000001';
+  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1000 ? 2 : 6 });
+}
+const humanEth = (v: bigint) => humanUnits(v, 18);
+function humanStr(raw: string): string {
+  if (!raw) return '0';
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return raw;
+  if (n !== 0 && Math.abs(n) < 0.000001) return '<0.000001';
+  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1000 ? 2 : 6 });
+}
+const bpsPct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
+const fmtDate = (sec: number) => new Date(sec * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const launchTitle = (l: Launch) => l.symbol || (l.readState === 'failed' ? 'Token name could not be read' : 'Token name still reading');
 const covenantUrlFor = (l: { token: string; curve: string; configId: string }) =>
   buildCovenantUrl(window.location.origin + window.location.pathname, l);
 async function copyText(text: string): Promise<boolean> {
@@ -65,7 +86,7 @@ function useCountUp(target: number, ms = 900) {
   return value;
 }
 
-function ScoreRing({ score, size = 76, label = 'Covenant Score' }: { score: number; size?: number; label?: string }) {
+function ScoreRing({ score, size = 76, label = 'Score' }: { score: number; size?: number; label?: string }) {
   const shown = Math.max(0, Math.min(100, Math.round(score)));
   const r = 30; const c = 2 * Math.PI * r;
   return (
@@ -90,8 +111,12 @@ function Progress({ pct, label }: { pct: number; label: string }) {
 
 /* Covenant curve chart: price is a formula of progress, graduation is a
    threshold, and the covenant allocation sits under the axis. Scrub it. */
-function CovenantCurveChart({ initialPct = 72, title = 'The covenant curve' }: { initialPct?: number; title?: string }) {
-  const [pct, setPct] = useState(initialPct);
+function CovenantCurveChart({ initialPct = 72, title = 'Example: how graduation works', example = true, alloc, statusLabel }: {
+  initialPct?: number | null; title?: string; example?: boolean;
+  alloc?: { locked: number; vesting: number; unlocked: number } | null; statusLabel?: string;
+}) {
+  const [scrubPct, setScrubPct] = useState(72);
+  const pct = example ? scrubPct : (initialPct === null || initialPct === undefined ? null : Math.max(0, Math.min(100, initialPct)));
   const W = 440, H = 330, L = 46, R = 414, T = 32, B = 252;
   const priceAt = (p: number) => Math.pow(1 / (1 - 0.86 * p), 2);
   const maxLog = Math.log10(priceAt(1));
@@ -100,15 +125,20 @@ function CovenantCurveChart({ initialPct = 72, title = 'The covenant curve' }: {
   const pts = Array.from({ length: 41 }, (_, i) => i / 40);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)} ${y(p).toFixed(1)}`).join(' ');
   const area = `${line} L${R} ${B} L${L} ${B} Z`;
-  const p = pct / 100;
-  const stage = pct >= 100 ? 'Ready to migrate, covenant executes' : pct >= 80 ? 'Near graduation' : 'Trading on curve';
+  const p = (pct ?? 0) / 100;
+  const stage = statusLabel ?? (pct === null ? 'Reading how close this token is to opening its pool'
+    : pct >= 100 ? 'Pool open' : pct >= 80 ? 'Close to opening its pool' : 'Selling on launch curve');
+  const readout = pct === null
+    ? 'Reading this token from chain. No progress number is shown until it is read.'
+    : `${Number(pct.toFixed(2))}% of the way to opening the pool. Price about ${priceAt(p).toFixed(1)}x the launch price. ${stage}.`;
+  const split = alloc ?? (example ? { locked: 60, vesting: 35, unlocked: 5 } : null);
   return (
     <div className="heroArt chartPanel">
       <div className="chartHead">
         <span className="chartTitle">{title}</span>
-        <span className="chartReadout" aria-live="polite">{pct}% to graduation · price {priceAt(p).toFixed(1)}x launch · {stage}</span>
+        <span className="chartReadout" aria-live="polite">{readout}</span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Bonding curve chart. At ${pct} percent of the graduation threshold the price is ${priceAt(p).toFixed(1)} times the launch price. ${stage}.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Price curve chart. ${readout}`}>
         <defs>
           <linearGradient id="chartGrad" x1="0" y1="1" x2="1" y2="0">
             <stop offset="0%" className="gradA" /><stop offset="62%" className="gradB" /><stop offset="100%" className="gradC" />
@@ -124,31 +154,40 @@ function CovenantCurveChart({ initialPct = 72, title = 'The covenant curve' }: {
         <path className="curveArea" d={area} fill="url(#chartArea)" />
         <line className="thresholdLine" x1={R} x2={R} y1={T - 8} y2={B} />
         <path className="chartCurve" d={line} stroke="url(#chartGrad)" />
-        <line className="crossLine" x1={x(p)} x2={x(p)} y1={y(p)} y2={B} />
-        <circle className="chartDot" cx={x(p)} cy={y(p)} r="7" />
+        {pct !== null && (<>
+          <line className="crossLine" x1={x(p)} x2={x(p)} y1={y(p)} y2={B} />
+          <circle className="chartDot" cx={x(p)} cy={y(p)} r="7" />
+        </>)}
         <g className="sealGroup chartSeal">
           <circle className="sealPulse" cx={R} cy={y(1)} r="16" />
           <circle className="sealCore" cx={R} cy={y(1)} r="10" />
           <path className="sealCheck" d={`M${R - 5} ${y(1)} l4 4 l7 -8`} />
         </g>
         <text className="axisLabel strong" x={L} y={B + 22}>launch</text>
-        <text className="axisLabel" x={(L + R) / 2} y={B + 22} textAnchor="middle">reserve to threshold</text>
-        <text className="axisLabel strong thresholdLabel" x={R} y={B + 22} textAnchor="end">graduation</text>
-        <text className="axisLabel" x={L} y={20}>price vs launch, log scale</text>
+        <text className="axisLabel" x={(L + R) / 2} y={B + 22} textAnchor="middle">money in the curve</text>
+        <text className="axisLabel strong thresholdLabel" x={R} y={B + 22} textAnchor="end">pool opens</text>
+        <text className="axisLabel" x={L} y={20}>price vs launch price</text>
       </svg>
-      <label className="scrubLabel">Scrub graduation progress
-        <input className="scrub" type="range" min={0} max={100} step={1} value={pct} aria-label="Graduation progress percent" onChange={(e) => setPct(Number(e.target.value))} />
-      </label>
-      <div className="allocBar" role="img" aria-label="Example covenant LP allocation: 60 percent permanent lock, 35 percent vesting, 5 percent unlocked">
-        <span className="alloc locked" style={{ width: '60%' }}>LP locked 60%</span>
-        <span className="alloc vesting" style={{ width: '35%' }}>vesting 35%</span>
-        <span className="alloc open" style={{ width: '5%' }} aria-hidden="true" />
-      </div>
-      <p className="chartNote">Example covenant split. Every launch carries its own, locked in its Config before the first trade.</p>
+      {example && (
+        <label className="scrubLabel">Drag to see the price as pool opening gets closer
+          <input className="scrub" type="range" min={0} max={100} step={1} value={scrubPct} aria-label="Example progress toward opening the pool, percent" onChange={(e) => setScrubPct(Number(e.target.value))} />
+        </label>
+      )}
+      {split ? (<>
+        <div className="allocBar" role="img" aria-label={`${example ? 'Example split' : 'This token split'}: ${fmt(split.locked)} percent of liquidity locked for good, ${fmt(split.vesting)} percent released over time, ${fmt(split.unlocked)} percent free`}>
+          <span className="alloc locked" style={{ width: `${split.locked}%` }}>{split.locked >= 18 ? `locked ${fmt(split.locked)}%` : ''}</span>
+          <span className="alloc vesting" style={{ width: `${split.vesting}%` }}>{split.vesting >= 18 ? `released over time ${fmt(split.vesting)}%` : ''}</span>
+          <span className="alloc open" style={{ width: `${split.unlocked}%` }} aria-hidden="true" />
+        </div>
+        <p className="chartNote">{example ? 'Example split only. ' : ''}Liquidity locked for good {fmt(split.locked)}% · released over time {fmt(split.vesting)}% · free {fmt(split.unlocked)}%.{example ? ' Every token carries its own split, fixed before the first sale.' : ''}</p>
+      </>) : <p className="chartNote">Launch rules could not be read yet, so no split is shown for this token.</p>}
     </div>
   );
 }
 
+function FieldError({ msg }: { msg?: string }) {
+  return msg ? <span className="fieldError" data-field-error role="alert">{msg}</span> : null;
+}
 function EmptyCurve({ text }: { text: string }) {
   return (
     <div className="emptyState">
@@ -238,6 +277,11 @@ export default function App() {
   const [quote, setQuote] = useState<any>(null);
   const [balances, setBalances] = useState<{ eth: string; weth: string; token: string }>({ eth: '', weth: '', token: '' });
   const [claimable, setClaimable] = useState<any>(null);
+  const [claimableFor, setClaimableFor] = useState('');
+  const [curveStateFor, setCurveStateFor] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const selectedRef = useRef<Launch | null>(null);
+  const lockReadForRef = useRef('');
   const [delegate, setDelegate] = useState('');
   const [lockAddr, setLockAddr] = useState<string>(() => load('lock', DEMO.lock));
   const [lockState, setLockState] = useState<any>(null);
@@ -245,11 +289,20 @@ export default function App() {
   const [newLock, setNewLock] = useState({ recipient: '', amount: '1000', cliffMinutes: '1', periods: '9', freqMinutes: '10' });
 
   const say = (text: string, hash?: string, ok = true) => setLog((l) => { const next = [{ text, hash, ok }, ...l].slice(0, 40); save('log', next); return next; });
-  const fail = (e: any) => { const m = e?.shortMessage || e?.message || String(e); setError(m); say(m, undefined, false); };
+  const fail = (e: any) => {
+    const raw = e?.shortMessage || e?.message || String(e);
+    const m = /user rejected|denied/i.test(raw) ? 'You cancelled that in your wallet. Nothing was sent.'
+      : /insufficient funds/i.test(raw) ? 'Not enough testnet funds in that wallet for this action.'
+      : /http request failed|fetch failed|network|timed out|timeout/i.test(raw) ? 'Could not read the chain just now. Check your connection, then refresh.'
+      : /no browser wallet/i.test(raw) ? raw
+      : raw.length > 220 ? 'That did not go through. Check your wallet and connection, then try again. Detail is in the receipts log.'
+      : raw;
+    setError(m); say(raw, undefined, false);
+  };
   const run = async (label: string, fn: () => Promise<void>) => { setBusy(label); setError(''); try { await fn(); } catch (e) { fail(e); } finally { setBusy(''); } };
   const needWallet = () => { if (!account || !walletRef.current) throw new Error('Connect your wallet first.'); };
 
-  const [preview, setPreview] = useState<{ ok: true; built: any } | { ok: false; error: string }>({ ok: false, error: 'Loading covenant builder…' });
+  const [preview, setPreview] = useState<{ ok: true; built: any } | { ok: false; error: string }>({ ok: false, error: 'Loading the launch builder…' });
   useEffect(() => {
     if (view !== 'create') return;
     let live = true;
@@ -274,7 +327,7 @@ export default function App() {
       for (let i = 0; i < 6; i++) {
         const to = head - BigInt(i) * 10000n;
         const part: any[] = await publicClient.getLogs({ address: FACTORY, event: ev, fromBlock: to - 9999n, toBlock: to });
-        found = part.map((l) => ({ token: l.args.token, curve: l.args.curve, configId: l.args.configId.toString(), creator: l.args.creator, block: l.blockNumber.toString() })).concat(found);
+        found = part.map((l): Launch => ({ token: l.args.token, curve: l.args.curve, configId: l.args.configId.toString(), creator: l.args.creator, block: l.blockNumber.toString(), readState: 'reading', factsState: 'reading' })).concat(found);
         if (found.length >= 24) break;
         await sleep(300);
       }
@@ -293,8 +346,10 @@ export default function App() {
             const cfg: any = await getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(l.configId), head);
             const f = covenantFacts(cfg.config);
             l.facts = { ...f, lockedTotal: f.lockedTotal.toString() };
-          }
-        } catch { /* keep address-only row */ }
+            l.factsState = f.hasCovenant ? 'read' : 'none';
+          } else l.factsState = 'failed';
+          l.readState = 'read';
+        } catch { l.readState = 'failed'; if (!l.facts) l.factsState = 'failed'; }
       };
       const queue = found.slice(0, 12);
       for (let i = 0; i < queue.length; i += 2) {
@@ -303,7 +358,8 @@ export default function App() {
         if (i === 4) save('launches', found);
         await sleep(350);
       }
-      if (found.length) { setLaunches(found); save('launches', found); }
+      found.forEach((l) => { if (l.readState === 'reading' && !queue.includes(l)) { /* beyond first 12: still unread, stays marked reading */ } });
+      if (found.length) { setLaunches([...found]); save('launches', found); }
     } catch (e) { fail(e); } finally { setDiscovering(false); }
   }, []);
 
@@ -312,18 +368,24 @@ export default function App() {
     if (!selected && DEMO.curve) setSelected({ token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9 });
   }, []); // eslint-disable-line
   useEffect(() => {
-    const onHash = () => { const linked = fromLink(); if (linked) { setSelected(linked); setView('token'); window.scrollTo({ top: 0 }); } };
+    const onHash = () => { const linked = fromLink(); if (linked) { clearTokenState(); setSelected(linked); setView('token'); window.scrollTo({ top: 0 }); } };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  const clearTokenState = () => {
+    setCurveState(null); setCurveStateFor(''); setConfig(null); setProgress(null);
+    setPoolState(null); setClaimable(null); setClaimableFor(''); setQuote(null);
+    setTokenMeta({}); setBalances({ eth: '', weth: '', token: '' });
+  };
   const selectLaunch = (l: Launch) => {
+    clearTokenState();
     setSelected(l); setView('token'); window.scrollTo({ top: 0 });
     window.history.replaceState(null, '', covenantUrlFor(l));
   };
   const copyCovenantLink = async (l: Launch) => {
     const ok = await copyText(covenantUrlFor(l));
     setCopiedKey(ok ? `link:${l.curve}` : '');
-    if (ok) { say(`Public Covenant link copied for ${l.symbol || short(l.token)}. It opens this token signed out, no wallet needed.`); showToast('Covenant link copied. It opens signed out.'); }
+    if (ok) { say(`Public link copied for ${l.symbol || 'this token'}. It opens this token signed out, no wallet needed.`); showToast('Token link copied. It opens signed out.'); }
   };
 
   const refreshCurve = useCallback(async (l: Launch) => {
@@ -332,7 +394,8 @@ export default function App() {
     setBlock(head.toString());
     const curve = new AmmoraV4LaunchCurveClient(publicClient as any, l.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
     const st: any = await curve.getStateAtBlock(head);
-    setCurveState(st);
+    if (selectedRef.current && selectedRef.current.curve !== l.curve) return { head, st };
+    setCurveState(st); setCurveStateFor(l.curve);
     if (!l.symbol) {
       try {
         const [name, symbol, decimals] = await Promise.all([
@@ -364,12 +427,39 @@ export default function App() {
         ]);
         rows.push({ label, addr, weth: cw as bigint, token: ct as bigint });
       }
-      setClaimable(rows);
+      if (selectedRef.current?.curve === l.curve) { setClaimable(rows); setClaimableFor(l.curve); }
     }
     return { head, st };
   }, [account]);
 
+  useEffect(() => { selectedRef.current = selected; }, [selected]);
   useEffect(() => { if (selected) refreshCurve(selected).catch(fail); setQuote(null); }, [selected, account]); // eslint-disable-line
+  useEffect(() => { setQuote(null); }, [side, amount]);
+  useEffect(() => {
+    const eth = (window as any).ethereum;
+    if (!eth?.on) return;
+    const onAccounts = (accs: string[]) => {
+      setQuote(null); setClaimable(null); setClaimableFor(''); setBalances({ eth: '', weth: '', token: '' });
+      if (accs?.length) { setAccount(accs[0] as Address); say('Wallet account changed. Balances and fees are being read again for the new account.'); }
+      else { setAccount(''); walletRef.current = null; say('Wallet disconnected. Reading launches still works signed out.'); }
+    };
+    const onChain = (chainId: string) => {
+      setQuote(null); setClaimable(null); setClaimableFor(''); setBalances({ eth: '', weth: '', token: '' });
+      if (chainId !== '0x164ce') setError('Your wallet switched to another network. Switch back to GIWA Sepolia testnet (91342) to trade or claim.');
+      else { setError(''); discover(); if (selectedRef.current) refreshCurve(selectedRef.current).catch(fail); }
+    };
+    eth.on('accountsChanged', onAccounts);
+    eth.on('chainChanged', onChain);
+    return () => { eth.removeListener?.('accountsChanged', onAccounts); eth.removeListener?.('chainChanged', onChain); };
+  }, []); // eslint-disable-line
+  useEffect(() => {
+    if (view !== 'unlocks') return;
+    const addr = (lockAddr || '').trim();
+    if (isAddress(addr) && lockReadForRef.current !== addr.toLowerCase()) {
+      lockReadForRef.current = addr.toLowerCase();
+      readLock(addr);
+    }
+  }, [view]); // eslint-disable-line
 
   const connect = () => run('Connecting wallet', async () => {
     const { connectWallet } = await heavy();
@@ -383,18 +473,18 @@ export default function App() {
   const setLp = (k: keyof CovenantInput['lp'], v: number) => { const next = { ...cov, lp: { ...cov.lp, [k]: v } }; setCov(next); save('cov', next); };
   const applyPreset = (name: string) => { const next = { ...cov, ...PRESETS[name], lp: { ...cov.lp, ...(PRESETS[name].lp || {}) } } as CovenantInput; setCov(next); save('cov', next); say(`Preset applied: ${name}. Nothing is locked until you launch.`); };
 
-  const launchToken = () => run('Locking covenant and launching token', async () => {
+  const launchToken = () => run('Locking the rules and launching token', async () => {
     const { buildRegisterConfigAndCreateAmmoraV4Launch, ammoraLaunchFactoryV4Abi, decodeEventLog, simulateAndSend } = await heavy();
     needWallet();
     if (!tokenName.trim() || !tokenSymbol.trim()) throw new Error('Give the token a name and symbol.');
     if (!isNonZeroAddress(treasury)) throw new Error('Set a non-zero treasury / partner recipient address first. That address receives partner fees, the LP partner share and leftover, immutably. The zero address and the demo treasury are never used.');
-    if (!preview.ok) throw new Error('Covenant preview is not valid: ' + preview.error);
+    if (!preview.ok) throw new Error('These launch rules are not valid yet: ' + preview.error);
     const built = buildRegisterConfigAndCreateAmmoraV4Launch(preview.built.config, preview.built.segments, {
       name: tokenName.trim(), symbol: tokenSymbol.trim().toUpperCase(),
       metadataURI: 'https://leira-ai.github.io/aftercurve/', creatorMetadataURI: '',
       tokenDecimals: 9, callback: ZERO, callbackData: '0x',
     });
-    say(`Covenant Config built by Ammora SDK 0.4.2. Graduation threshold ${formatEther(preview.built.threshold)} WETH. Simulating, then your wallet signs.`);
+    say(`Launch rules built. Pool opens at ${humanEth(preview.built.threshold)} WETH. Simulating first, then your wallet signs.`);
     const { hash, receipt } = await simulateAndSend(walletRef.current, account as Address, { to: FACTORY, data: built.data, value: built.value });
     const ev: any = (ammoraLaunchFactoryV4Abi as unknown as any[]).find((x) => x.name === 'LaunchCreated');
     let created: Launch | null = null;
@@ -403,7 +493,7 @@ export default function App() {
     }
     if (!created) throw new Error('Launch receipt had no LaunchCreated event. Check the explorer link.');
     selectLaunch(created); save('treasury', treasury);
-    say(`Token ${created.symbol} launched. Covenant locked in Config ${created.configId} before the first trade.`, hash);
+    say(`Token ${created.symbol} launched. Its rules were locked in Config ${created.configId} before the first trade.`, hash);
     discover();
   });
 
@@ -416,7 +506,7 @@ export default function App() {
     if (!cfg.enabled) throw new Error(`Config ${reuseConfigId} is not enabled.`);
     const built = buildCreateAmmoraV4Launch({ name: tokenName.trim(), symbol: tokenSymbol.trim().toUpperCase(), metadataURI: 'https://leira-ai.github.io/aftercurve/', creatorMetadataURI: '', tokenDecimals: cfg.config.tokenDecimals }, BigInt(reuseConfigId), cfg.config.poolCreationFee);
     const { hash, receipt } = await simulateAndSend(walletRef.current, account as Address, { to: FACTORY, data: built.data, value: built.value });
-    say(`Launched from existing Config ${reuseConfigId}. The covenant in that Config now governs this token too.`, hash);
+    say(`Launched from existing Config ${reuseConfigId}. Those locked rules now govern this token too.`, hash);
     discover();
   });
 
@@ -425,7 +515,7 @@ export default function App() {
     const { publicClient, AmmoraV4LaunchCurveClient } = await heavy();
     return new AmmoraV4LaunchCurveClient(publicClient as any, selected.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
   };
-  const getQuote = () => run('Quoting at a fresh block', async () => {
+  const getQuote = () => run('Previewing at a fresh block', async () => {
     const { publicClient, parseEther, parseUnits, classifyAmmoraV4ExactInputFill } = await heavy();
     if (!selected) throw new Error('Pick a launch first.');
     const head = await publicClient.getBlockNumber();
@@ -440,7 +530,7 @@ export default function App() {
     const { publicClient, erc20Abi, encodeFunctionData, simulateAndSend } = await heavy();
     const allowance = await publicClient.readContract({ address: req.token, abi: erc20Abi, functionName: 'allowance', args: [account as Address, req.spender] });
     if (allowance < req.amount) {
-      say(`Approving exactly ${req.amount.toString()} raw units to ${short(req.spender)}`);
+      say(`Approving the exact amount needed, nothing more, to ${short(req.spender)}`);
       const data = encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [req.spender, req.amount] });
       const a = await simulateAndSend(walletRef.current, account as Address, { to: req.token, data });
       say('Exact approval confirmed', a.hash);
@@ -456,37 +546,37 @@ export default function App() {
     const head = await publicClient.getBlockNumber();
     const q = await curve.quoteExactInputAtBlock(amountIn, !finalFill && side === 'sell', head);
     const fill = classifyAmmoraV4ExactInputFill(q, !finalFill && side === 'sell');
-    if (finalFill && fill.kind !== 'graduation-boundary') throw new Error(`This buy is classified "${fill.kind}", not a graduation boundary. Increase the amount so the curve can close, or use a normal buy.`);
+    if (finalFill && fill.kind !== 'graduation-boundary') throw new Error('That amount does not close the curve. Increase it so the pool can open, or use a normal buy.');
     const plan = await curve.planSwapExactInput({
       includedAmountIn: amountIn, baseForQuote: !finalFill && side === 'sell',
       allowPartialFill: fill.allowPartialFill, slippageBps: 100,
       recipient: account as Address, deadline: BigInt(Math.floor(Date.now() / 1000) + 1800),
     });
     await approveExact(plan.approvalRequirement);
-    say(`Fill class ${fill.kind}. Consumed ${fill.consumedAmountIn.toString()} raw, refundable ${fill.refundableAmountIn.toString()} raw. Minimum out ${plan.quote.minimumAmountOut.toString()} raw.`);
+    say(`Preview checked. You receive at least ${side === 'sell' && !finalFill ? humanEth(plan.quote.minimumAmountOut) + ' WETH' : humanUnits(plan.quote.minimumAmountOut, selected.decimals ?? 9) + ' ' + (selected.symbol || 'token')} after the 1% slippage limit.`);
     const { hash } = await simulateAndSend(walletRef.current, account as Address, plan.transaction);
-    say(finalFill ? 'Final buy confirmed. The curve should now be Ready to migrate.' : `${side === 'buy' ? 'Buy' : 'Sell'} confirmed on curve ${short(selected.curve)}`, hash);
+    say(finalFill ? 'Final buy confirmed. This token should now be ready to open its pool.' : `${side === 'buy' ? 'Buy' : 'Sell'} confirmed for ${selected.symbol || 'this token'}`, hash);
     await refreshCurve(selected);
   });
-  const wrap = () => run('Wrapping ETH to WETH', async () => {
+  const wrap = () => run('Converting ETH to WETH', async () => {
     const { parseEther, encodeFunctionData, simulateAndSend } = await heavy();
     needWallet();
     const value = parseEther(amount || '0');
     if (value <= 0n) throw new Error('Enter the ETH amount to wrap in the amount box.');
     const data = encodeFunctionData({ abi: [{ type: 'function', name: 'deposit', stateMutability: 'payable', inputs: [], outputs: [] }] as any, functionName: 'deposit' });
     const { hash } = await simulateAndSend(walletRef.current, account as Address, { to: WETH, data, value });
-    say(`Wrapped ${amount} ETH into WETH`, hash);
+    say(`Converted ${amount} ETH into WETH`, hash);
     if (selected) await refreshCurve(selected);
   });
-  const migrate = () => run('Migrating to the graduated pool', async () => {
+  const migrate = () => run('Opening the pool', async () => {
     const { publicClient, simulateAndSend } = await heavy();
     needWallet();
     if (!selected) throw new Error('Pick a launch first.');
     const head = await publicClient.getBlockNumber();
     const plan = await (await curveClient()).planMigrateAtBlock(head);
-    say('Migration plan revalidated at a fresh block. This executes the covenant: LP distribution and creator vesting escrow are created by the adapter.');
+    say('Checked again at a fresh block. This opens the pool and carries out the locked rules.');
     const { hash, receipt } = await simulateAndSend(walletRef.current, account as Address, plan.transaction);
-    say(`Migrated. Canonical pool is now live and the covenant receipts are in this transaction.`, hash);
+    say('Pool open. The receipts are in this transaction.', hash);
     for (const lg of receipt.logs) say(`receipt log from ${short(lg.address)} topics ${lg.topics.length}`);
     await refreshCurve(selected);
   });
@@ -509,19 +599,20 @@ export default function App() {
     const { encodeFunctionData, feeVaultAbi, simulateAndSend } = await heavy();
     needWallet();
     if (!selected || !curveState) throw new Error('Pick a launch and load its curve first.');
+    if (curveStateFor !== selected.curve || claimableFor !== selected.curve) throw new Error('Fee amounts on screen belong to another token. Wait for this token to finish reading, then claim.');
     const feeToken = asset === 'weth' ? WETH : selected.token;
     const mine = claimable?.find((r: any) => r.label === 'you');
     const due = asset === 'weth' ? mine?.weth : mine?.token;
     if (!due || due === 0n) throw new Error('Nothing claimable for this wallet in that asset yet.');
     const data = encodeFunctionData({ abi: feeVaultAbi as any, functionName: 'claimFor', args: [feeToken, account as Address, account as Address] });
     const { hash } = await simulateAndSend(walletRef.current, account as Address, { to: curveState.feeVault, data });
-    say(`Claimed ${due.toString()} raw units of ${asset === 'weth' ? 'WETH' : selected.symbol} fees`, hash);
+    say(`Claimed ${asset === 'weth' ? humanEth(due) + ' WETH' : humanUnits(due, selected.decimals ?? 9) + ' ' + (selected.symbol || 'token')} in fees`, hash);
     await refreshCurve(selected);
   });
   const setFeeDelegate = () => run('Setting fee claim delegate', async () => {
     const { encodeFunctionData, feeVaultAbi, simulateAndSend } = await heavy();
     needWallet();
-    if (!curveState) throw new Error('Load a launch first.');
+    if (!curveState || !selected || curveStateFor !== selected.curve) throw new Error('Load a launch first and wait for its fee vault to be read.');
     if (!isNonZeroAddress(delegate)) throw new Error('Enter a non-zero delegate address. The zero address cannot be a fee claim delegate.');
     const data = encodeFunctionData({ abi: feeVaultAbi as any, functionName: 'setClaimDelegate', args: [delegate as Address, true] });
     const { hash } = await simulateAndSend(walletRef.current, account as Address, { to: curveState.feeVault, data });
@@ -533,25 +624,25 @@ export default function App() {
     if (!isAddress(addr)) throw new Error('Enter a TokenLock address.');
     const head = await publicClient.getBlockNumber();
     const st: any = await new AmmoraTokenLockClient(publicClient as any, giwaSepoliaTokenLockDeployment).readAtBlock(addr as Address, head);
-    setLockState(st); setLockAddr(addr); save('lock', addr);
+    setLockState(st); setLockAddr(addr); save('lock', addr); lockReadForRef.current = addr.toLowerCase();
     if (!savedLocks.includes(addr)) { const next = [addr, ...savedLocks].slice(0, 8); setSavedLocks(next); save('locks', next); }
-    say(`Lock ${short(addr)} read at block ${head.toString()}: claimable ${st.claimable.toString()} raw, claimed ${st.totalClaimed.toString()} of ${st.totalAmount.toString()}.`);
+    say(`Unlock schedule read for lock ${short(addr)}.`);
   });
-  const claimLock = () => run('Claiming vesting', async () => {
+  const claimLock = () => run('Claiming unlocked tokens', async () => {
     const { publicClient, AmmoraTokenLockClient, giwaSepoliaTokenLockDeployment, simulateAndSend } = await heavy();
     needWallet();
     if (!lockState) throw new Error('Read a lock first.');
     const head = await publicClient.getBlockNumber();
     const plan: any = await new AmmoraTokenLockClient(publicClient as any, giwaSepoliaTokenLockDeployment).planClaimAtBlock({ lock: lockState.address, caller: account as Address, blockNumber: head, maximumAmount: lockState.claimable });
     const { hash } = await simulateAndSend(walletRef.current, account as Address, plan.transaction);
-    say(`Vesting claimed: ${plan.amount.toString()} raw units to the recipient`, hash);
+    say(`Unlocked tokens claimed: ${humanUnits(plan.amount, boardDecimals)} ${boardSymbol || 'tokens'} sent to the recipient`, hash);
     await readLock(lockState.address);
   });
   const createLock = () => run('Creating separate team lock', async () => {
     const { publicClient, parseUnits, AmmoraTokenLockClient, giwaSepoliaTokenLockDeployment, simulateAndSend } = await heavy();
     needWallet();
     if (!selected) throw new Error('Pick a launch first. The lock holds that token.');
-    if (!isNonZeroAddress(newLock.recipient)) throw new Error('Enter a non-zero vesting recipient. Locked tokens cannot vest to the zero address.');
+    if (!isNonZeroAddress(newLock.recipient)) throw new Error('Enter who receives the unlocked tokens. They cannot go to the zero address.');
     const total = parseUnits(newLock.amount || '0', selected.decimals ?? 9);
     if (total <= 0n) throw new Error('Enter an amount above zero.');
     const periods = Math.max(1, Number(newLock.periods) || 1);
@@ -594,8 +685,8 @@ export default function App() {
     : sortBy === 'score' ? (b.facts ? covenantScore(b.facts).score : -1) - (a.facts ? covenantScore(a.facts).score : -1)
     : Number(BigInt(b.block) - BigInt(a.block)));
   const analytics = useMemo(() => creatorAnalytics(launches), [launches]);
-  const facts = config ? covenantFacts(config.config) : selected?.facts;
-  const remaining = curveState && curveState.status === 1 ? (curveState.migrationQuoteThreshold > curveState.quoteReserve ? curveState.migrationQuoteThreshold - curveState.quoteReserve : 0n) : null;
+  const facts = (config && curveStateFor === selected?.curve) ? covenantFacts(config.config) : selected?.facts;
+  const remaining = curveState && curveStateFor === selected?.curve && curveState.status === 1 ? (curveState.migrationQuoteThreshold > curveState.quoteReserve ? curveState.migrationQuoteThreshold - curveState.quoteReserve : 0n) : null;
   const displayName = selected?.name || tokenMeta.name || 'Token';
   const displaySymbol = selected?.symbol || tokenMeta.symbol || '';
   const displayDecimals = selected?.decimals ?? tokenMeta.decimals ?? 9;
@@ -625,11 +716,11 @@ export default function App() {
     if (!selected) return;
     const text = board?.nextUnlock
       ? unlockReminderText({ name: lockMatchesSelected ? displayName : 'Token lock', symbol: boardSymbol || 'TOKEN', amountText: fmtRaw(board.nextUnlock.amount), unlockTimeSec: board.nextUnlock.time, url: boardUrl })
-      : `Aftercurve: ${boardSymbol || 'token'} vesting ${board && board.claimable > 0n ? `has ${fmtRaw(board.claimable)} claimable now` : 'has no future unlock scheduled'}. Covenant: ${boardUrl}`;
+      : `Aftercurve: ${boardSymbol || 'token'} unlock schedule ${board && board.claimable > 0n ? `has ${fmtRaw(board.claimable)} claimable now` : 'has no future unlock scheduled'}. Token page: ${boardUrl}`;
     if (await copyText(text)) { setCopiedKey('reminder'); say('Unlock reminder copied. Paste it anywhere.'); showToast('Unlock reminder copied.'); }
   };
 
-  const demoLaunch: Launch = { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true } };
+  const demoLaunch: Launch = { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, lockedTotal: '1000000000000000', creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true, partnerRecipient: DEMO.treasury, lpPartner: DEMO.treasury } };
   const featuredList = (() => {
     const withCov = [...launches].filter((l) => l.facts?.hasCovenant).sort((a, b) => covenantScore(b.facts).score - covenantScore(a.facts).score).slice(0, 5);
     return withCov.length ? withCov : [demoLaunch];
@@ -670,13 +761,69 @@ export default function App() {
   const scrollMem = useRef<Partial<Record<View, number>>>({});
   const go = (v: View) => {
     scrollMem.current[view] = window.scrollY;
-    if (v === view) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (v === view) { window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' }); return; }
     document.documentElement.dataset.navDir = VIEW_ORDER.indexOf(v) > VIEW_ORDER.indexOf(view) ? 'forward' : 'back';
     const apply = () => flushSync(() => setView(v));
     const doc = document as any;
     if (doc.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) doc.startViewTransition(apply);
     else apply();
     window.scrollTo({ top: v === 'discover' ? (scrollMem.current.discover ?? 0) : 0 });
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-view-title]')?.focus({ preventScroll: true }));
+  };
+  const validateStep = (step: number): Record<string, string> => {
+    const e: Record<string, string> = {};
+    const pctOk = (v: number) => Number.isFinite(v) && v >= 0 && v <= 100;
+    if (step === 1) {
+      if (!tokenName.trim()) e.tokenName = 'Give the token a name.';
+      if (!tokenSymbol.trim()) e.tokenSymbol = 'Give the token a short symbol, like ACURVE.';
+      if (treasury.trim() && !isNonZeroAddress(treasury)) e.treasury = 'That is not a valid wallet address. Check every character, or leave it empty and connect your wallet.';
+      if (!(cov.supplyTokens > 0)) e.supplyTokens = 'Total supply must be above zero.';
+      if (!pctOk(cov.salePct)) e.salePct = 'Use a number from 0 to 100 percent.';
+      if (!pctOk(cov.lockedPct)) e.lockedPct = 'Use a number from 0 to 100 percent.';
+      if (!pctOk(cov.cliffPctOfLocked)) e.cliffPctOfLocked = 'Use a number from 0 to 100 percent.';
+      if (!(cov.vestPeriods >= 1)) e.vestPeriods = 'At least 1 unlock period.';
+      if (!(cov.vestFreqHours > 0)) e.vestFreqHours = 'Unlock spacing must be above zero hours.';
+      if (!(cov.vestCliffHours >= 0)) e.vestCliffHours = 'First unlock delay cannot be negative.';
+    }
+    if (step === 2) {
+      const sum = cov.lp.partnerUnlocked + cov.lp.partnerLocked + cov.lp.creatorLocked + cov.lp.partnerVesting + cov.lp.creatorVesting;
+      if (Math.round(sum) !== 100) e.lp = `These five shares add up to ${fmt(sum)}%. They must add up to exactly 100%.`;
+      if (!(cov.lpVestPeriods >= 1)) e.lpVestPeriods = 'At least 1 unlock period.';
+      if (!(cov.lpVestFreqHours > 0)) e.lpVestFreqHours = 'Unlock spacing must be above zero hours.';
+      if (!pctOk(cov.creatorSharePct)) e.creatorSharePct = 'Use a number from 0 to 100 percent.';
+      if (!(cov.cliffFeeBps >= 0 && cov.cliffFeeBps <= 10000)) e.cliffFeeBps = 'Trading fee must be from 0 to 10000 bps (0% to 100%).';
+      if (!(cov.migrationFeeBps >= 0 && cov.migrationFeeBps <= 10000)) e.migrationFeeBps = 'Pool opening fee must be from 0 to 10000 bps (0% to 100%).';
+    }
+    if (step === 3 && !isNonZeroAddress(treasury)) e.treasury = 'Enter who receives partner fees before launching. Connecting your wallet fills in your own address.';
+    return e;
+  };
+  const goStep = (n: number) => {
+    if (n > createStep) {
+      for (let step = createStep; step < n; step++) {
+        const errs = validateStep(step);
+        if (Object.keys(errs).length) {
+          setFieldErrors(errs); setCreateStep(step);
+          const first = Object.keys(errs)[0];
+          requestAnimationFrame(() => {
+            const el = document.querySelector<HTMLElement>(`[data-field="${first}"]`) || document.querySelector<HTMLElement>('[data-field-error]');
+            el?.focus(); el?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+          });
+          return;
+        }
+      }
+    }
+    setFieldErrors({}); setCreateStep(n);
+  };
+  const presetMatches = (name: string) => {
+    const pr: any = PRESETS[name];
+    return Object.entries(pr).every(([k, v]) => k === 'lp'
+      ? Object.entries(v as any).every(([lk, lv]) => (cov.lp as any)[lk] === lv)
+      : (cov as any)[k] === v);
+  };
+  const presetLabel = (name: string, label: string) => {
+    const lp: any = PRESETS[name].lp;
+    const locked = lp.partnerLocked + lp.creatorLocked + lp.partnerVesting + lp.creatorVesting;
+    return `${label} · ${locked}% locked or released over time, ${lp.partnerUnlocked}% free`;
   };
 
   return (
@@ -694,62 +841,67 @@ export default function App() {
       )}
       <header className="top">
         <div className="brand"><span className="curveMark" aria-hidden="true" /> Aftercurve</div>
+        <nav className="nav" aria-label="Main">
+          {([['discover', 'Discover'], ['create', 'Create'], ['token', 'Token'], ['unlocks', 'Unlocks'], ['portfolio', 'Portfolio']] as [View, string][]).map(([v, label]) => (
+            <button key={v} className={`navBtn ${view === v ? 'active' : ''}`} onClick={() => go(v)} aria-current={view === v ? 'page' : undefined}>{label}</button>
+          ))}
+        </nav>
         <div className="topmeta">
-          <span className="netPill" data-tip="Testnet only. No real funds."><span className="netDot" aria-hidden="true" />GIWA Sepolia · 91342</span>
-          <button className="btn ghost themeToggle" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}><span className="themeIcon" aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>{theme === 'dark' ? 'Light' : 'Dark'}</button>
-          <button className="btn ghost" onClick={connect} disabled={!!busy}>{account ? short(account) : <>Connect<span className="walletWord">{' wallet'}</span></>}</button>
+          <span className="netPill" tabIndex={0} role="note" aria-label="GIWA Sepolia testnet, chain 91342. Testnet only, no real money." data-tip="Testnet only. No real money."><span className="netDot" aria-hidden="true" />GIWA Sepolia testnet · 91342 · no real money</span>
+          <button className="btn ghost themeToggle" onClick={toggleTheme} aria-pressed={theme === 'dark'} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}><span className="themeIcon" aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>{theme === 'dark' ? 'Light' : 'Dark'}</button>
+          <button className="btn ghost connectBtn" onClick={connect} disabled={busy === 'Connecting wallet'}>{account ? short(account) : <>Connect<span className="walletWord">wallet</span></>}</button>
         </div>
       </header>
-      <nav className="nav" aria-label="Main">
-        {([['discover', 'Discover'], ['create', 'Create'], ['token', 'Token'], ['unlocks', 'Unlocks'], ['portfolio', 'Portfolio']] as [View, string][]).map(([v, label]) => (
-          <button key={v} className={`navBtn ${view === v ? 'active' : ''}`} onClick={() => go(v)} aria-current={view === v ? 'page' : undefined}>{label}</button>
-        ))}
-      </nav>
 
       {view === 'discover' && (
       <section className="hero">
         <div className="heroCopy">
-        <p className="kicker">GIWA Sepolia testnet</p>
-        <h1>Lock the promise before the token exists.</h1>
-        <p className="lede">Creators lock LP, team vesting, and fee recipients into an immutable covenant before launch. Buyers read it before they trade.</p>
+        <p className="kicker">Token launchpad · GIWA Sepolia testnet · no real money</p>
+        <h1 data-view-title tabIndex={-1}>Lock the promise before the token exists.</h1>
+        <p className="lede">This is a token launchpad. Before a token is sold, the creator writes down how much liquidity stays locked, how much of the team share is held back, and who gets the fees. Those rules cannot be changed afterwards, and buyers can read them before they buy.</p>
+        <div className="row heroCtas">
+          <button className="btn primary" onClick={() => go('create')}>Create a token</button>
+          <button className="btn ghost" onClick={() => selectLaunch(demoLaunch)}>See a graduated example</button>
+        </div>
         </div>
         <CovenantCurveChart />
         <div className="heroSearch">
-          <span className="searchWrap"><input id="launchSearch" aria-label="Search launches" placeholder="Search token or Config" value={query} onChange={(e) => setQuery(e.target.value)} />{query ? <button className="clearSearch" aria-label="Clear search" onClick={() => setQuery('')}>×</button> : <kbd className="searchKbd" aria-hidden="true">/</kbd>}</span>
-          <button className="btn primary" onClick={() => go('create')}>Create a covenant</button>
+          <span className="searchWrap"><input id="launchSearch" aria-label="Search launches" placeholder="Search the 24 most recent launches" value={query} onChange={(e) => setQuery(e.target.value)} />{query ? <button className="clearSearch" aria-label="Clear search" onClick={() => setQuery('')}>×</button> : <kbd className="searchKbd" aria-hidden="true">/</kbd>}</span>
+          {query && <button className="btn ghost" onClick={() => setQuery('')}>Clear search</button>}
         </div>
-        <div className="carousel railWrap reveal" role="region" aria-roledescription="carousel" aria-label="Featured covenants">
+        <div className="carousel railWrap reveal" role="region" aria-roledescription="carousel" aria-label="Featured tokens with locked rules">
           <div className="railHead">
-            <h2 className="railTitle">Featured covenants</h2>
+            <h2 className="railTitle">Featured locked launches</h2>
             <span className="railCount" aria-live="polite">{Math.min(railIdx + 1, featuredList.length)} of {featuredList.length}</span>
             <span className="railBtns">
-              <button className="btn tiny ghost railBtn" aria-label="Previous featured covenant" disabled={featuredList.length < 2} onClick={() => scrollRail(-1)}>←</button>
-              <button className="btn tiny ghost railBtn" aria-label="Next featured covenant" disabled={featuredList.length < 2} onClick={() => scrollRail(1)}>→</button>
+              <button className="btn tiny ghost railBtn" aria-label="Previous featured launch" disabled={featuredList.length < 2} onClick={() => scrollRail(-1)}>←</button>
+              <button className="btn tiny ghost railBtn" aria-label="Next featured launch" disabled={featuredList.length < 2} onClick={() => scrollRail(1)}>→</button>
             </span>
           </div>
-          <div className="rail" ref={railRef} tabIndex={0} aria-label="Featured covenant cards, scroll sideways"
+          <div className="rail" ref={railRef} tabIndex={0} aria-label="Featured launch cards, scroll sideways"
             onScroll={onRailScroll}
             onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); scrollRail(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); scrollRail(-1); } }}>
             {featuredList.map((l, i) => (
               <article className="railCard featured" key={l.curve} role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${featuredList.length}: ${l.symbol || short(l.token)}`}>
                 <div className="railCardTop">
-                  <p className="kicker">#{i + 1} covenant · Config {l.configId}</p>
-                  <span className={`pill ${l.status === 3 ? 'fulfilled' : l.status === 1 ? 'active' : 'waiting'}`}>{l.status !== undefined ? STATUS[l.status] : 'reading chain…'}</span>
+                  <p className="kicker">#{i + 1} locked launch · rules no. {l.configId}</p>
+                  <span className={`pill ${l.status === 3 ? 'fulfilled' : l.status === 1 ? 'active' : 'waiting'}`}>{l.status !== undefined ? STATUS[l.status] : l.readState === 'failed' ? 'Launch rules could not be read yet' : 'Reading from chain…'}</span>
                 </div>
-                <h3 className="railSymbol">{l.symbol || short(l.token)} <span className="sub">{l.name || ''}</span></h3>
+                <h3 className="railSymbol">{launchTitle(l)} <span className="sub">{l.name && l.name !== l.symbol ? l.name : ''}</span></h3>
                 {l.facts?.hasCovenant ? (<>
                   <div className="railScore">
-                    <span data-tip="Transparent score from on-chain Config facts. Not a safety claim."><ScoreRing score={covenantScore(l.facts).score} size={68} /></span>
+                    <span tabIndex={0} role="note" aria-label={SCORE_LABEL} data-tip={SCORE_LABEL}><ScoreRing score={covenantScore(l.facts).score} size={68} /></span>
                     <span className="promiseChips">
-                      <span className="chip">LP locked {fmt(l.facts.lpLockedPct)}%</span>
-                      <span className="chip">LP vesting {fmt(l.facts.lpVestingPct)}%</span>
+                      <span className="chip">Liquidity locked {fmt(l.facts.lpLockedPct)}%</span>
+                      <span className="chip">Released over time {fmt(l.facts.lpVestingPct)}%</span>
                       <span className="chip">Team locked {fmt(l.facts.lockedPctOfSupply)}%</span>
+                      <span className="chip scoreChip">Score {covenantScore(l.facts).score} of 100 · higher means more is locked · not a safety guarantee</span>
                     </span>
                   </div>
-                  {l.progressBps !== undefined && l.status !== 3 && <Progress pct={l.progressBps / 100} label="Featured graduation progress" />}
-                </>) : <p className="sub">Covenant facts unread from chain yet. Refresh in a few seconds.</p>}
+                  {l.progressBps !== undefined && l.status !== 3 && <Progress pct={l.progressBps / 100} label="Featured progress toward opening the pool" />}
+                </>) : <p className="sub">Launch rules could not be read yet. Refresh in a few seconds.</p>}
                 <div className="featuredActions">
-                  <button className="btn" onClick={() => selectLaunch(l)}>Read its covenant</button>
+                  <button className="btn" onClick={() => selectLaunch(l)}>Read its locked rules</button>
                   <button className="btn tiny ghost" onClick={() => scoreDialogRef.current?.showModal()}>How the score works</button>
                 </div>
               </article>
@@ -757,24 +909,24 @@ export default function App() {
             {featuredList.length === 1 && (
               <article className="railCard ghostCard" aria-label="Next featured slot">
                 <p className="kicker">Next featured slot</p>
-                <h3 className="railSymbol">Your covenant here</h3>
-                <p className="sub">Only one covenant qualifies in the current window. The next launch with a readable covenant takes this slot, ranked by Covenant Score.</p>
+                <h3 className="railSymbol">Your token here</h3>
+                <p className="sub">Only one locked launch qualifies right now. The next launch with readable locked rules takes this slot, ranked by score.</p>
                 <div className="featuredActions">
-                  <button className="btn" onClick={() => go('create')}>Create a covenant</button>
+                  <button className="btn" onClick={() => go('create')}>Create a token</button>
                   <button className="btn tiny ghost" onClick={discover} disabled={discovering}>{discovering ? 'Reading chain…' : 'Refresh from chain'}</button>
                 </div>
               </article>
             )}
           </div>
           <div className="railFoot">
-            <span className="dots" aria-label="Choose featured covenant">
+            <span className="dots" aria-label="Choose featured launch">
               {featuredList.map((l, i) => <button key={l.curve} aria-label={`Featured ${i + 1}: ${l.symbol || short(l.token)}`} aria-current={i === railIdx ? 'true' : undefined} className={`dot ${i === railIdx ? 'active' : ''}`} onClick={() => scrollRailTo(i)} />)}
             </span>
             <span className="railProgress" aria-hidden="true"><span style={{ width: `${featuredList.length < 2 ? 100 : ((railIdx + 1) / featuredList.length) * 100}%` }} /></span>
           </div>
         </div>
         <div className="timeline reveal">
-          {['Write the covenant', 'Read it before trading', 'Watch graduation execute it'].map((s, i) => (
+          {['Creator sets the locks', 'Buyers read them before buying', 'Pool opens exactly as promised'].map((s, i) => (
             <div className="tstep" key={s}><b>{i + 1}</b><span>{s}</span></div>
           ))}
         </div>
@@ -787,32 +939,37 @@ export default function App() {
       <main id="main" className="grid viewEnter" key={view}>
         {view === 'discover' && (<>
         <section className="card span2 reveal" id="discover">
-          <h2>Discover launches, read their covenants</h2>
-          <p className="sub">Live from chain. No indexer, no sample data. {discovering ? 'Reading chain…' : ''}</p>
+          <h2>Discover launches, read their locks first</h2>
+          <p className="sub">Live from chain, the 24 most recent launches. No sample data. {discovering ? 'Reading chain…' : ''}</p>
+          <p className="sub" aria-live="polite">Showing {Math.min(showAllLaunches ? filtered.length : 8, filtered.length)} of {filtered.length} matching launches{query ? <> for “{query}” <button className="btn tiny ghost" onClick={() => setQuery('')}>Clear search</button></> : ''}</p>
           <div className="row">
             {(['all', 'watching', 'trading', 'near', 'ready', 'migrated', 'covenant'] as const).map((f) => (
-              <button key={f} className={`btn tiny ${stageFilter === f ? 'primary' : 'ghost'}`} onClick={() => setStageFilter(f)}>{f === 'near' ? 'Near graduation' : f === 'covenant' ? 'With covenant' : f[0].toUpperCase() + f.slice(1)}</button>
+              <button key={f} aria-pressed={stageFilter === f} className={`btn tiny ${stageFilter === f ? 'primary' : 'ghost'}`} onClick={() => setStageFilter(f)}>{f === 'near' ? 'Near pool opening' : f === 'covenant' ? 'With locks' : f === 'ready' ? 'Ready to open pool' : f === 'migrated' ? 'Pool open' : f === 'trading' ? 'Selling on curve' : f[0].toUpperCase() + f.slice(1)}</button>
             ))}
             <button className="btn tiny ghost" onClick={discover} disabled={discovering}>Refresh from chain</button>
-            <label className="sub">Sort <select aria-label="Sort launches" value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}><option value="new">Newest</option><option value="progress">Graduation progress</option><option value="score">Covenant Score</option></select></label>
+            <label className="sub">Sort <select aria-label="Sort launches" value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}><option value="new">Newest</option><option value="progress">Closest to pool opening</option><option value="score">Score, higher first</option></select></label>
           </div>
           <div className="launches">
             {discovering && !filtered.length && [0,1,2,3].map((i) => <div key={i} className="launch skeleton" aria-hidden="true"><span className="skLine w40" /><span className="skLine w80" /><span className="skLine w60" /></div>)}
             {(showAllLaunches ? filtered : filtered.slice(0, 8)).map((l) => (
-              <div key={l.curve} className={`launch reveal ${selected?.curve === l.curve ? 'active' : ''}`}>
+              <div key={l.curve} className={`launch reveal ${selected?.curve === l.curve ? 'active' : ''} ${l.readState === 'reading' ? 'isReading' : ''}`}>
                 <button className="launchMain" onClick={() => selectLaunch(l)}>
-                  <b>{l.symbol || short(l.token)}</b><span>{l.name || 'Token'} · Config {l.configId}</span>
-                  <span>{l.status !== undefined ? STATUS[l.status] : 'Reading chain…'}{l.progressBps !== undefined && l.status !== 3 ? ` · graduation ${(l.progressBps / 100).toFixed(1)}%` : ''}</span>
-                  {l.progressBps !== undefined && l.status !== 3 && <Progress pct={l.progressBps / 100} label={`Graduation progress for ${l.symbol || 'token'}`} />}
+                  <b>{launchTitle(l)}</b><span>{l.name && l.name !== l.symbol ? `${l.name} · ` : ''}locked rules no. {l.configId} · token {short(l.token)}</span>
+                  <span>{l.status !== undefined ? STATUS[l.status] : l.readState === 'failed' ? 'Status could not be read yet' : 'Reading status from chain…'}{l.progressBps !== undefined && l.status !== 3 ? ` · ${Number((l.progressBps / 100).toFixed(2))}% of the way to opening its pool` : ''}</span>
+                  {l.progressBps !== undefined && l.status !== 3 && <Progress pct={l.progressBps / 100} label={`Progress toward opening the pool for ${l.symbol || 'token'}`} />}
                   {l.facts?.hasCovenant
-                    ? <span className="seal">Covenant Score {covenantScore(l.facts).score}/100 · LP locked {fmt(l.facts.lpLockedPct)}% · LP vesting {fmt(l.facts.lpVestingPct)}% · team locked {fmt(l.facts.lockedPctOfSupply)}%</span>
-                    : <span className="seal plain">No covenant facts in Config</span>}
+                    ? <span className="seal">Score {covenantScore(l.facts).score} of 100, higher means more is locked, not a safety guarantee · liquidity locked {fmt(l.facts.lpLockedPct)}% · released over time {fmt(l.facts.lpVestingPct)}% · team locked {fmt(l.facts.lockedPctOfSupply)}%</span>
+                    : l.factsState === 'none'
+                      ? <span className="seal plain">No locks promised in its launch rules</span>
+                      : l.factsState === 'failed'
+                        ? <span className="seal plain">Launch rules could not be read yet</span>
+                        : <span className="seal plain readingMark">Reading launch rules…</span>}
                   <span className="mono">curve {short(l.curve)} · creator {short(l.creator)}</span>
                 </button>
                 <div className="row tight">
-                  <button className="btn tiny ghost" onClick={() => toggleWatch(l.curve)}>{watch.includes(l.curve) ? 'Watching' : 'Watch'}</button>
-                  <button className="btn tiny ghost" onClick={() => copyCovenantLink(l)}>{copiedKey === `link:${l.curve}` ? 'Covenant link copied' : 'Copy Covenant link'}</button>
-                  <button className="btn tiny ghost" onClick={() => { const next = toggleCompare(compare, l.curve); setCompare(next); save('compare', next); }}>{compare.includes(l.curve) ? 'Comparing' : 'Compare'}</button>
+                  <button className="btn tiny ghost" aria-pressed={watch.includes(l.curve)} onClick={() => toggleWatch(l.curve)}>{watch.includes(l.curve) ? 'Watching' : 'Watch'}</button>
+                  <button className="btn tiny ghost" onClick={() => copyCovenantLink(l)}>{copiedKey === `link:${l.curve}` ? 'Token link copied' : 'Copy token link'}</button>
+                  <button className="btn tiny ghost" aria-pressed={compare.includes(l.curve)} onClick={() => { const next = toggleCompare(compare, l.curve); setCompare(next); save('compare', next); }}>{compare.includes(l.curve) ? 'Comparing' : 'Compare'}</button>
                 </div>
               </div>
             ))}
@@ -821,10 +978,11 @@ export default function App() {
           </div>
           {compareLaunches.length > 0 && (
             <div className="receiptBox">
-              <h3>Compare covenants</h3>
-              <p className="sub">Side by side from the same immutable Config facts. Pick up to two tokens with the Compare button. A higher score is a stronger lock, not a safety claim.</p>
+              <h3>Compare locked rules</h3>
+              <p className="sub">Side by side from the same locked launch rules. Pick up to two tokens with the Compare button.</p>
+              <p className="sub compareHint">Swipe sideways to see both tokens.</p>
               <div className="compareWrap"><table className="promiseTable compareTable">
-                <thead><tr><th>Fact</th>{compareLaunches.map((l) => <th key={l.curve}>{l.symbol || short(l.token)} · Config {l.configId}</th>)}</tr></thead>
+                <thead><tr><th>Fact</th>{compareLaunches.map((l) => <th key={l.curve}>{launchTitle(l)} · rules no. {l.configId}</th>)}</tr></thead>
                 <tbody>{compareRows(compareLaunches).map((r) => <tr key={r.label}><td><b>{r.label}</b></td>{r.values.map((v, i) => <td key={i}>{v}</td>)}</tr>)}</tbody>
               </table></div>
               <button className="btn tiny ghost" onClick={() => { setCompare([]); save('compare', []); }}>Clear comparison</button>
@@ -833,18 +991,19 @@ export default function App() {
           {analytics.rows.length > 0 && (
             <div className="receiptBox">
               <h3>Creator analytics in this window</h3>
-              <p className="sub">{analytics.windowLabel} Graduations and covenants are harder to fake than trades.</p>
-              <p className="logline">Window totals: {analytics.totalLaunches} launches · {analytics.totalMigrated} migrated · {analytics.totalCovenant} with covenant · average Covenant Score {analytics.avgScore ?? 'unread'}{analytics.scored ? ` over ${analytics.scored} read Configs` : ''} · stages {analytics.stages.trading} trading, {analytics.stages.ready} ready, {analytics.stages.migrated} migrated</p>
-              {analytics.rows.map((r) => <p key={r.creator} className="logline mono">{short(r.creator)} · {r.launches} launches · {r.migrated} migrated · {r.covenant} with covenant · avg score {r.avgScore ?? 'unread'}{r.scored ? ` (${r.scored} read)` : ''} · stages {r.stages.trading} trading / {r.stages.ready} ready / {r.stages.migrated} migrated</p>)}
+              <p className="sub">{analytics.windowLabel} Opened pools and locked rules are harder to fake than trades.</p>
+              <p className="logline">Window totals: {analytics.totalLaunches} launches · {analytics.totalMigrated} pool open · {analytics.totalCovenant} with locks · average score {analytics.avgScore ?? 'not read yet'}{analytics.scored ? ` over ${analytics.scored} read rule sets` : ''} · {analytics.stages.trading} selling on curve, {analytics.stages.ready} ready to open pool, {analytics.stages.migrated} pool open</p>
+              {analytics.rows.map((r) => <p key={r.creator} className="logline mono">{short(r.creator)} · {r.launches} launches · {r.migrated} pool open · {r.covenant} with locks · avg score {r.avgScore ?? 'not read yet'}{r.scored ? ` (${r.scored} read)` : ''} · {r.stages.trading} selling / {r.stages.ready} ready / {r.stages.migrated} pool open</p>)}
             </div>
           )}
         </section>
         <section className="card span2 reveal faqCard">
           <h2>Before you trade</h2>
-          {[['What exactly is locked before launch?', 'LP permanent lock and vesting shares, team vesting escrow, fee recipients and fee rates, all inside the immutable Ammora Config. The token is born pointing at that Config, so the promise cannot be edited afterwards.'],
-            ['Is Covenant Score a safety claim?', 'No. It is a transparent reading of on-chain Config facts with published weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. A high score means a stronger lock, not a safe token.'],
-            ['What happens at graduation?', 'The final buy is classified before signing, migration executes the covenant, LP is distributed as promised, and the team escrow is created. Aftercurve shows each step from chain state in the graduation cockpit.'],
-            ['Why is pool swapping not offered?', 'SDK 0.4.2 refuses the concentrated factory auto-route as unsupported on chain 91342. Aftercurve stops honestly at graduation instead of routing around its own SDK.']].map(([q, a]) => (
+          {[['What can the creator still take?', 'Only what the launch rules say in plain sight: the free share of liquidity, their share of trading fees, and locked tokens after each unlock date arrives. They cannot change the locks, the fee recipients, or the unlock schedule after launch. Read the free share and fee share on the token page before you buy.'],
+            ['What exactly is locked before launch?', 'How much liquidity stays locked for good, how much is released over time, the team share held back until its unlock dates, and who receives fees. All of it is written before the first sale and cannot be edited afterwards.'],
+            ['Is the score a safety claim?', 'No. The score is out of 100 and higher only means more is locked. It says nothing about whether the token is a good buy.'],
+            ['What happens when the pool opens?', 'The last buy is checked before signing, then the pool opens and liquidity and team locks are handed out exactly as the launch rules promised.'],
+            ['Why can I not swap in the opened pool here?', 'The pool is readable here, but swapping in it is not offered yet. Aftercurve stops honestly at pool opening instead of pretending otherwise.']].map(([q, a]) => (
             <details key={q} className="faq"><summary>{q}</summary><p className="sub">{a}</p></details>
           ))}
         </section>
@@ -852,64 +1011,67 @@ export default function App() {
         </>)}
         {view === 'create' && (
         <section className="card span2 reveal" id="studio">
-          <h1 className="pageTitle">Covenant studio</h1>
-          <p className="sub">Set the promise once. It locks into the immutable Config at launch. Price path is fixed and disclosed before you sign.</p>
+          <h1 className="pageTitle" data-view-title tabIndex={-1}>Create a token</h1>
+          <p className="sub">Set the locks once. When you launch they become permanent: nobody, including you, can change them afterwards. Buyers read them before they buy.</p>
           <div className="wizard" role="tablist" aria-label="Create steps">
-            {[['1', 'Token'], ['2', 'Covenant'], ['3', 'Review and launch']].map(([n, label]) => (
-              <button key={n} role="tab" aria-selected={createStep === Number(n)} className={`navBtn ${createStep === Number(n) ? 'active' : ''}`} onClick={() => setCreateStep(Number(n))}>{n}. {label}</button>
+            {[['1', 'Name your token'], ['2', 'Set the locks'], ['3', 'Check and launch']].map(([n, label]) => (
+              <button key={n} role="tab" aria-selected={createStep === Number(n)} className={`navBtn ${createStep === Number(n) ? 'active' : ''}`} onClick={() => goStep(Number(n))}>{n}. {label}</button>
             ))}
           </div>
           <Progress pct={(createStep / 3) * 100} label={`Create step ${createStep} of 3`} />
           {createStep === 2 && (
           <div className="row">
-            <button className="btn tiny" onClick={() => applyPreset('balanced')}>Balanced covenant</button>
-            <button className="btn tiny" onClick={() => applyPreset('lockedHeavy')}>Locked heavy</button>
-            <button className="btn tiny" onClick={() => applyPreset('treasuryFirst')}>Treasury first</button>
+            <button className="btn tiny" aria-pressed={presetMatches('balanced')} onClick={() => applyPreset('balanced')}>{presetLabel('balanced', 'Balanced')}</button>
+            <button className="btn tiny" aria-pressed={presetMatches('lockedHeavy')} onClick={() => applyPreset('lockedHeavy')}>{presetLabel('lockedHeavy', 'Locked heavy')}</button>
+            <button className="btn tiny" aria-pressed={presetMatches('treasuryFirst')} onClick={() => applyPreset('treasuryFirst')}>{presetLabel('treasuryFirst', 'Treasury first')}</button>
           </div>)}
-          {createStep === 1 && <p className="sub">Step 1 of 3: name the token and choose who receives partner fees. Nothing is locked yet.</p>}
+          {createStep === 1 && <p className="sub">Step 1 of 3: name your token and choose who receives partner fees. Nothing is locked yet.</p>}
+          {createStep === 2 && <p className="honest">A common split: 60% of liquidity locked for good, 35% released over time, 5% free. More locked usually reads better to buyers. Once you launch, these numbers cannot be changed, even by you, so check them slowly.</p>}
           {createStep !== 3 && (
           <div className="cols">
             {createStep === 1 && (<div>
-              <label className="field">Token name<input value={tokenName} onChange={(e) => setTokenName(e.target.value)} /></label>
-              <label className="field">Symbol<input value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value)} /></label>
-              <label className="field">Treasury / partner recipient (partner fees, LP partner share, leftover). Empty by default; connecting a wallet fills your own address.
-                <input placeholder="0x… your treasury, never prefilled with a demo address" value={treasury} onChange={(e) => setTreasury(e.target.value)} /></label>
-              <label className="field">Total supply (tokens)<input inputMode="numeric" value={cov.supplyTokens} onChange={(e) => setCovField('supplyTokens', Number(e.target.value) || 0)} /></label>
-              <label className="field">Sold on curve (%)<input inputMode="decimal" value={cov.salePct} onChange={(e) => setCovField('salePct', Number(e.target.value) || 0)} /></label>
-              <label className="field">Team allocation locked at graduation (% of supply)<input inputMode="decimal" value={cov.lockedPct} onChange={(e) => setCovField('lockedPct', Number(e.target.value) || 0)} /></label>
-              <label className="field">Cliff unlock (% of locked)<input inputMode="decimal" value={cov.cliffPctOfLocked} onChange={(e) => setCovField('cliffPctOfLocked', Number(e.target.value) || 0)} /></label>
+              <label className="field">Token name<input data-field="tokenName" aria-invalid={!!fieldErrors.tokenName} value={tokenName} onChange={(e) => setTokenName(e.target.value)} /><FieldError msg={fieldErrors.tokenName} /></label>
+              <label className="field">Symbol<input data-field="tokenSymbol" aria-invalid={!!fieldErrors.tokenSymbol} value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value)} /><FieldError msg={fieldErrors.tokenSymbol} /></label>
+              <label className="field">Who receives partner fees and the treasury share. Empty by default; connecting a wallet fills your own address.
+                <input data-field="treasury" aria-invalid={!!fieldErrors.treasury} placeholder="0x… your treasury, never prefilled with a demo address" value={treasury} onChange={(e) => setTreasury(e.target.value)} /><FieldError msg={fieldErrors.treasury} /></label>
+              <label className="field">Total supply (tokens)<input data-field="supplyTokens" aria-invalid={!!fieldErrors.supplyTokens} inputMode="numeric" value={cov.supplyTokens.toLocaleString('en-US')} onChange={(e) => setCovField('supplyTokens', Number(e.target.value.replace(/[^0-9]/g, '')) || 0)} /><FieldError msg={fieldErrors.supplyTokens} /></label>
+              <label className="field">Sold on the launch curve (%)<input data-field="salePct" aria-invalid={!!fieldErrors.salePct} inputMode="decimal" value={cov.salePct} onChange={(e) => setCovField('salePct', Number(e.target.value) || 0)} /><FieldError msg={fieldErrors.salePct} /></label>
+              <label className="field">Team share held back until unlock dates (% of supply)<input data-field="lockedPct" aria-invalid={!!fieldErrors.lockedPct} inputMode="decimal" value={cov.lockedPct} onChange={(e) => setCovField('lockedPct', Number(e.target.value) || 0)} /><FieldError msg={fieldErrors.lockedPct} /></label>
+              <label className="field">First unlock (% of the held back team share)<input data-field="cliffPctOfLocked" aria-invalid={!!fieldErrors.cliffPctOfLocked} inputMode="decimal" value={cov.cliffPctOfLocked} onChange={(e) => setCovField('cliffPctOfLocked', Number(e.target.value) || 0)} /><FieldError msg={fieldErrors.cliffPctOfLocked} /></label>
               <div className="row3">
-                <label className="field">Vest periods<input inputMode="numeric" value={cov.vestPeriods} onChange={(e) => setCovField('vestPeriods', Number(e.target.value) || 0)} /></label>
+                <label className="field">Unlock periods<input inputMode="numeric" value={cov.vestPeriods} onChange={(e) => setCovField('vestPeriods', Number(e.target.value) || 0)} /></label>
                 <label className="field">Every (hours)<input inputMode="decimal" value={cov.vestFreqHours} onChange={(e) => setCovField('vestFreqHours', Number(e.target.value) || 0)} /></label>
-                <label className="field">Cliff (hours)<input inputMode="decimal" value={cov.vestCliffHours} onChange={(e) => setCovField('vestCliffHours', Number(e.target.value) || 0)} /></label>
+                <label className="field">First unlock after (hours)<input data-field="vestCliffHours" inputMode="decimal" value={cov.vestCliffHours} onChange={(e) => setCovField('vestCliffHours', Number(e.target.value) || 0)} /><FieldError msg={fieldErrors.vestCliffHours} /></label>
               </div>
               <p className="sub">Demo schedules can run in minutes. On mainnet a creator would choose days to months here, and buyers would see exactly that.</p>
             </div>)}
             {createStep === 2 && (<div>
-              <h3>Where graduated LP goes (%)</h3>
-              {([['partnerLocked', 'Treasury, permanent lock'], ['creatorLocked', 'Creator, permanent lock'], ['partnerVesting', 'Treasury, vesting'], ['creatorVesting', 'Creator, vesting'], ['partnerUnlocked', 'Treasury, unlocked']] as const).map(([k, label]) => (
-                <label className="field" key={k}>{label}<span className="sliderRow"><input type="range" min={0} max={100} step={1} value={cov.lp[k]} aria-label={`${label} percent`} onChange={(e) => setLp(k, Number(e.target.value))} /><input className="sliderNum" inputMode="decimal" value={cov.lp[k]} onChange={(e) => setLp(k, Number(e.target.value) || 0)} /></span></label>
+              <h2 className="stepHead">Where the liquidity goes when the pool opens (%)</h2>
+              {([['partnerLocked', 'Treasury, locked for good'], ['creatorLocked', 'Creator, locked for good'], ['partnerVesting', 'Treasury, released over time'], ['creatorVesting', 'Creator, released over time'], ['partnerUnlocked', 'Treasury, free at pool opening']] as const).map(([k, label]) => (
+                <label className="field" key={k}>{label}<span className="sliderRow"><input type="range" min={0} max={100} step={1} value={cov.lp[k]} aria-label={`${label} percent`} style={{ background: `linear-gradient(90deg, var(--teal) ${cov.lp[k]}%, var(--surface) ${cov.lp[k]}%)` }} onChange={(e) => setLp(k, Number(e.target.value))} /><span className="sliderNumWrap"><input className="sliderNum" inputMode="decimal" value={cov.lp[k]} aria-label={`${label} percent value`} onChange={(e) => setLp(k, Number(e.target.value) || 0)} /><span aria-hidden="true">%</span></span></span></label>
               ))}
+              <p className="sub" data-field="lp" tabIndex={-1}>Total {fmt(cov.lp.partnerUnlocked + cov.lp.partnerLocked + cov.lp.creatorLocked + cov.lp.partnerVesting + cov.lp.creatorVesting)}% of 100%. Locked or released over time: {fmt(100 - cov.lp.partnerUnlocked)}%. Free: {fmt(cov.lp.partnerUnlocked)}%.</p>
+              <FieldError msg={fieldErrors.lp} />
               <div className="row3">
-                <label className="field">LP vest periods<input inputMode="numeric" value={cov.lpVestPeriods} onChange={(e) => setCovField('lpVestPeriods', Number(e.target.value) || 0)} /></label>
+                <label className="field">Liquidity unlock periods<input inputMode="numeric" value={cov.lpVestPeriods} onChange={(e) => setCovField('lpVestPeriods', Number(e.target.value) || 0)} /></label>
                 <label className="field">Every (hours)<input inputMode="decimal" value={cov.lpVestFreqHours} onChange={(e) => setCovField('lpVestFreqHours', Number(e.target.value) || 0)} /></label>
-                <label className="field">Cliff (hours)<input inputMode="decimal" value={cov.lpVestCliffHours} onChange={(e) => setCovField('lpVestCliffHours', Number(e.target.value) || 0)} /></label>
+                <label className="field">First unlock after (hours)<input inputMode="decimal" value={cov.lpVestCliffHours} onChange={(e) => setCovField('lpVestCliffHours', Number(e.target.value) || 0)} /></label>
               </div>
-              <label className="field">Creator share of non-protocol fees (%)<input inputMode="decimal" value={cov.creatorSharePct} onChange={(e) => setCovField('creatorSharePct', Number(e.target.value) || 0)} /></label>
+              <label className="field">Creator share of trading fees (%)<input data-field="creatorSharePct" aria-invalid={!!fieldErrors.creatorSharePct} inputMode="decimal" value={cov.creatorSharePct} onChange={(e) => setCovField('creatorSharePct', Number(e.target.value) || 0)} /><FieldError msg={fieldErrors.creatorSharePct} /></label>
               <div className="row3">
-                <label className="field">Trading fee (bps)<input inputMode="numeric" value={cov.cliffFeeBps} onChange={(e) => setCovField('cliffFeeBps', Number(e.target.value) || 0)} /></label>
-                <label className="field">Migration fee (bps)<input inputMode="numeric" value={cov.migrationFeeBps} onChange={(e) => setCovField('migrationFeeBps', Number(e.target.value) || 0)} /></label>
+                <label className="field">Trading fee (bps, 100 bps = 1%, now {bpsPct(cov.cliffFeeBps)})<input data-field="cliffFeeBps" aria-invalid={!!fieldErrors.cliffFeeBps} inputMode="numeric" value={cov.cliffFeeBps} onChange={(e) => setCovField('cliffFeeBps', Number(e.target.value) || 0)} /><FieldError msg={fieldErrors.cliffFeeBps} /></label>
+                <label className="field">Pool opening fee (bps, 100 bps = 1%, now {bpsPct(cov.migrationFeeBps)})<input data-field="migrationFeeBps" aria-invalid={!!fieldErrors.migrationFeeBps} inputMode="numeric" value={cov.migrationFeeBps} onChange={(e) => setCovField('migrationFeeBps', Number(e.target.value) || 0)} /><FieldError msg={fieldErrors.migrationFeeBps} /></label>
               </div>
-              <p className="sub">Compounding fee is fixed at 0 in concentrated graduation. The SDK validator rejects any other value, so Aftercurve shows that instead of promising a compounding loop it cannot execute.</p>
+              <p className="sub">There is no extra compounding fee. Aftercurve shows that plainly instead of promising a loop it cannot run.</p>
             </div>)}
             <aside className="receiptBox createAside" aria-label="Covenant summary so far">
-              <h3>Your covenant so far</h3>
-              <p className="sub">Fields start from a balanced example. Edit anything, nothing locks until step 3.</p>
-              <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score} label="Preview Covenant Score" />
-              <p className="logline"><b>{tokenSymbol || 'TOKEN'}</b> · LP locked {cov.lp.partnerLocked + cov.lp.creatorLocked}% · vesting {cov.lp.partnerVesting + cov.lp.creatorVesting}% · unlocked {cov.lp.partnerUnlocked}% · team locked {cov.lockedPct}% of supply</p></div>
+              <h2 className="stepHead">Your locks so far</h2>
+              <p className="sub">Fields start from a balanced example. Edit anything. Nothing becomes permanent until you launch in step 3. {SCORE_LABEL}</p>
+              <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score} label="Preview score" />
+              <p className="logline"><b>{tokenSymbol || 'TOKEN'}</b> · Liquidity locked {cov.lp.partnerLocked + cov.lp.creatorLocked}% · released over time {cov.lp.partnerVesting + cov.lp.creatorVesting}% · free {cov.lp.partnerUnlocked}% · team locked {cov.lockedPct}% of supply</p></div>
               <div className="allocBar" aria-hidden="true">
-                <span className="alloc locked" style={{ width: `${cov.lp.partnerLocked + cov.lp.creatorLocked}%` }}>locked</span>
-                <span className="alloc vesting" style={{ width: `${cov.lp.partnerVesting + cov.lp.creatorVesting}%` }}>vesting</span>
+                <span className="alloc locked" style={{ width: `${cov.lp.partnerLocked + cov.lp.creatorLocked}%` }}>locked {cov.lp.partnerLocked + cov.lp.creatorLocked}%</span>
+                <span className="alloc vesting" style={{ width: `${cov.lp.partnerVesting + cov.lp.creatorVesting}%` }}>released {cov.lp.partnerVesting + cov.lp.creatorVesting}%</span>
                 <span className="alloc open" style={{ width: `${cov.lp.partnerUnlocked}%` }} />
               </div>
             </aside>
@@ -917,70 +1079,78 @@ export default function App() {
           )}
           {createStep === 3 && (<>
           <div className="receiptBox">
-            <h3>Covenant preview, who gets what</h3>
+            <h2 className="stepHead">Check before you launch</h2>
+            <p className="logline"><b>{tokenName || 'Unnamed token'} ({tokenSymbol || 'no symbol'})</b> · supply {cov.supplyTokens.toLocaleString('en-US')} · sold on curve {cov.salePct}% · team share held back {cov.lockedPct}% of supply</p>
+            <p className="logline">Liquidity at pool opening: {cov.lp.partnerLocked + cov.lp.creatorLocked}% locked for good, {cov.lp.partnerVesting + cov.lp.creatorVesting}% released over time, {cov.lp.partnerUnlocked}% free.</p>
+            <p className="logline">Fees: creator {cov.creatorSharePct}% of trading fees, trading fee {bpsPct(cov.cliffFeeBps)}, pool opening fee {bpsPct(cov.migrationFeeBps)}.</p>
+            <p className="honest">After launch these rules are permanent. Nobody can change them, including you. If any number above looks wrong, go back now.</p>
+            <FieldError msg={fieldErrors.treasury} />
             {preview.ok ? (
               <>
-                <p className="logline">Graduation threshold <b>{formatEther(preview.built.threshold)} WETH</b> of net curve reserve · migration base reserve <b>{fmt(Number(formatUnits(preview.built.baseThreshold, 9)))} tokens</b></p>
-                <p className="logline">Curve sale <b>{fmt(Number(formatUnits(preview.built.saleAllocationRaw, 9)))} tokens</b> · team vesting escrow at graduation <b>{fmt(Number(formatUnits(preview.built.lockedBaseRaw, 9)))} tokens</b> to the creator, cliff then {cov.vestPeriods} periods</p>
-                <p className="logline">LP at migration: {cov.lp.partnerLocked + cov.lp.creatorLocked}% permanent lock, {cov.lp.partnerVesting + cov.lp.creatorVesting}% vesting, {cov.lp.partnerUnlocked}% unlocked to treasury</p>
-                <p className="logline">Fees: creator {cov.creatorSharePct}% of non-protocol, partner remainder to the treasury below. Config 6 is quarantined and never used. This Config is immutable once registered.</p>
+                <p className="logline">Pool opens after <b>{humanEth(preview.built.threshold)} WETH</b> of net curve reserve · token reserve at opening <b>{humanUnits(preview.built.baseThreshold, 9)} tokens</b></p>
+                <p className="logline">Sold on curve <b>{humanUnits(preview.built.saleAllocationRaw, 9)} tokens</b> · team share held back at pool opening <b>{humanUnits(preview.built.lockedBaseRaw, 9)} tokens</b> to the creator, first unlock then {cov.vestPeriods} periods</p>
+                <p className="logline">Liquidity at pool opening: {cov.lp.partnerLocked + cov.lp.creatorLocked}% locked for good, {cov.lp.partnerVesting + cov.lp.creatorVesting}% released over time, {cov.lp.partnerUnlocked}% free to treasury</p>
+                <p className="logline">Fees: creator {cov.creatorSharePct}% of trading fees, the rest to the treasury below. These rules cannot be changed once registered.</p>
                 {isNonZeroAddress(treasury)
-                  ? <p className="logline">Recipient locked into this covenant, check every character: <span className="mono">{treasury.trim()}</span> receives partner fees, the LP partner share and leftover.</p>
+                  ? <p className="logline">Recipient locked into these rules, check every character: <span className="mono">{treasury.trim()}</span> receives partner fees, the liquidity partner share and leftover.</p>
                   : <p className="logline bad">No treasury recipient set. Launch is blocked until you enter a non-zero recipient address above; connecting a wallet fills it with your own address. Fees are never locked to a demo or zero address.</p>}
-                <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score} label="Preview Covenant Score" /><p className="logline"><b>Preview Covenant Score before you sign.</b> Buyers will see this exact score and its flags, read back from the immutable Config.</p></div>
+                <div className="scoreRow"><ScoreRing score={covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score} label="Preview score" /><p className="logline"><b>Preview score before you sign.</b> Buyers will see this exact score and its warnings, read back from the locked rules.</p></div>
               </>
-            ) : <p className="logline bad">Not launchable yet: {preview.error}</p>}
+            ) : <p className="logline bad">Not ready to launch yet: {preview.error} Go back and fix that step, the summary above still shows your current numbers.</p>}
           </div>
           <div className="row">
-            <button className="btn primary" onClick={launchToken} disabled={!!busy || !account}>{account ? 'Lock covenant and launch' : 'Connect wallet to launch'}</button>
+            <button className="btn primary" onClick={account ? launchToken : connect} disabled={!!busy}>{account ? 'Lock the rules and launch' : 'Connect wallet to launch'}</button>
           </div>
           <div className="row">
             <input style={{ maxWidth: 220 }} placeholder="Existing Config ID" value={reuseConfigId} onChange={(e) => setReuseConfigId(e.target.value)} />
-            <button className="btn ghost" onClick={launchFromConfig} disabled={!!busy || !account}>Launch reusing that Config</button>
-            <span className="sub">Same covenant, next token. Readiness and enabled state are checked on chain first.</span>
+            <button className="btn ghost" onClick={account ? launchFromConfig : connect} disabled={!!busy}>{account ? 'Launch reusing those rules' : 'Connect wallet to reuse rules'}</button>
+            <span className="sub">Same locked rules, next token. Checked on chain first.</span>
           </div>
           </>)}
           <div className="row wizardNav">
-            <button className="btn ghost" onClick={() => setCreateStep(Math.max(1, createStep - 1))} disabled={createStep === 1}>Back</button>
-            <button className="btn primary" onClick={() => setCreateStep(Math.min(3, createStep + 1))} disabled={createStep === 3}>Continue</button>
-            <span className="sub">Step {createStep} of 3. The covenant becomes immutable only when you launch in step 3.</span>
+            <button className="btn ghost" onClick={() => goStep(Math.max(1, createStep - 1))} disabled={createStep === 1}>Back</button>
+            <button className="btn primary" onClick={() => goStep(Math.min(3, createStep + 1))} disabled={createStep === 3}>Continue</button>
+            <span className="sub">Step {createStep} of 3. Rules become permanent only when you launch in step 3.</span>
           </div>
         </section>
 
         )}
         {view === 'token' && (<>
         <section className="card span2 reveal" id="token">
-          <nav className="breadcrumb" aria-label="Breadcrumb"><button className="crumb" onClick={() => go('discover')}>Discover</button><span aria-hidden="true">/</span><span aria-current="page">{displaySymbol || 'Token'} covenant</span></nav>
-          <h1 className="pageTitle">Token room</h1>
+          <nav className="breadcrumb" aria-label="Breadcrumb"><button className="crumb" onClick={() => go('discover')}>Discover</button><span aria-hidden="true">/</span><span aria-current="page">{displaySymbol || 'Token'}</span></nav>
+          <h1 className="pageTitle" data-view-title tabIndex={-1}>{selected ? `${displaySymbol || 'Token'}${displayName && displayName !== displaySymbol ? ` · ${displayName}` : ''}` : 'Token'}</h1>
           {selected ? (
             <>
               <p className="sub"><b>{displaySymbol || 'Token'}</b> {displayName} · Config {selected.configId || 'unread'} · token <a href={addrUrl(selected.token)} target="_blank" rel="noreferrer">{short(selected.token)}</a> · curve <a href={addrUrl(selected.curve)} target="_blank" rel="noreferrer">{short(selected.curve)}</a>{displayCreator ? <> · creator <a href={addrUrl(displayCreator)} target="_blank" rel="noreferrer">{short(displayCreator)}</a></> : ''}{curveState?.status === 3 && curveState.canonicalPool !== ZERO ? <> · pool <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">{short(curveState.canonicalPool)}</a></> : ''}</p>
-              <p className="sub">Public covenant page. Every number below is read from chain.</p>
-              {curveState && progress && curveState.status !== 3 && <Progress pct={progress.progressBps / 100} label="Graduation progress" />}
-              {curveState && <p className="sub">Status <b>{STATUS[curveState.status] ?? curveState.status}</b> · fee {curveState.currentFeeBps / 100}% · quote reserve {formatEther(curveState.quoteReserve)} WETH · threshold {formatEther(curveState.migrationQuoteThreshold)} WETH{progress && curveState.status !== 3 ? ` · graduation ${(progress.progressBps / 100).toFixed(2)}%` : ''}{remaining !== null ? ` · still needs ${formatEther(remaining as bigint)} WETH net` : ''}</p>}
-              {curveState && <CovenantCurveChart key={selected.curve + curveState.status} title={`${displaySymbol || 'Token'} on its curve`} initialPct={curveState.status === 3 ? 100 : Math.round((progress?.progressBps ?? 0) / 100)} />}
+              <p className="sub">Public page for this token and its locked rules. Every number below is read from chain. Testnet only, no real money.</p>
+              {curveState && curveStateFor === selected.curve ? (<>
+              {progress && curveState.status !== 3 && <Progress pct={progress.progressBps / 100} label="Progress toward opening the pool" />}
+              <p className="sub">Status <b>{STATUS[curveState.status] ?? curveState.status}</b> · trading fee {bpsPct(curveState.currentFeeBps)} · money in curve {humanEth(curveState.quoteReserve)} WETH · pool opens at {humanEth(curveState.migrationQuoteThreshold)} WETH{progress && curveState.status !== 3 ? ` · ${Number((progress.progressBps / 100).toFixed(2))}% of the way there` : ''}{remaining !== null ? ` · still needs ${humanEth(remaining as bigint)} WETH net` : ''}</p>
+              <CovenantCurveChart key={selected.curve} example={false} title={`${displaySymbol || 'Token'} on its launch curve`} statusLabel={STATUS[curveState.status]} alloc={facts ? { locked: facts.lpLockedPct, vesting: facts.lpVestingPct, unlocked: facts.lpUnlockedPct } : null} initialPct={curveState.status === 3 ? 100 : progress ? progress.progressBps / 100 : null} />
+              <details className="rawDetail"><summary>Exact chain numbers</summary><p className="mono">quoteReserve {curveState.quoteReserve.toString()} raw · threshold {curveState.migrationQuoteThreshold.toString()} raw{remaining !== null ? ` · remaining ${(remaining as bigint).toString()} raw` : ''}</p></details>
+              </>) : <p className="sub" aria-live="polite">Reading this token from chain…</p>}
               {facts && (
                 <div className="receiptBox tokenSummary">
                   <div className="scoreRow"><ScoreRing score={covenantScore(facts).score} /><div>
-                    <p className="logline"><b>Covenant Score {covenantScore(facts).score}/100, {covenantScore(facts).grade}.</b> LP locked {fmt(facts.lpLockedPct)}% · LP vesting {fmt(facts.lpVestingPct)}% · team locked {fmt(facts.lockedPctOfSupply)}%</p>
-                    <p className="logline">Promises: {promises.map((r) => `${r.label} ${r.statusLabel}`).join(' · ')}</p>
+                    <p className="logline"><b>Score {covenantScore(facts).score} of 100, {covenantScore(facts).grade}.</b> {SCORE_LABEL} Liquidity locked {fmt(facts.lpLockedPct)}% · released over time {fmt(facts.lpVestingPct)}% · free {fmt(facts.lpUnlockedPct)}% · team locked {fmt(facts.lockedPctOfSupply)}%</p>
+                    {curveState && curveStateFor === selected.curve && <p className="logline">Promises: {promises.map((r) => `${r.label} ${r.statusLabel}`).join(' · ')}</p>}
                     {covenantScore(facts).flags.length > 0 && <p className="logline bad">Flags: {covenantScore(facts).flags.join('; ')}</p>}
                   </div></div>
                   <div className="row tight">
-                    <button className="btn tiny ghost" onClick={() => copyCovenantLink(selected)}>{copiedKey === `link:${selected.curve}` ? 'Covenant link copied' : 'Copy Covenant link'}</button>
-                    <button className="btn tiny ghost" onClick={async () => { if (await copyText(covenantSummary(displayName, displaySymbol, selected.configId, facts))) { setCopiedKey('card'); showToast('Covenant card copied.'); } }}>{copiedKey === 'card' ? 'Covenant card copied' : 'Copy covenant card'}</button>
+                    <button className="btn tiny ghost" onClick={() => copyCovenantLink(selected)}>{copiedKey === `link:${selected.curve}` ? 'Token link copied' : 'Copy token link'}</button>
+                    <button className="btn tiny ghost" onClick={async () => { if (await copyText(covenantSummary(displayName, displaySymbol, selected.configId, facts))) { setCopiedKey('card'); showToast('Summary copied.'); } }}>{copiedKey === 'card' ? 'Summary copied' : 'Copy summary'}</button>
                   </div>
                 </div>
               )}
               {facts && (
                 <details className="detailBox" open={detailOpen}>
-                  <summary className="detailToggle">The promise in detail, read from Config {selected.configId}</summary>
+                  <summary className="detailToggle">The locked rules in detail, read from Config {selected.configId}</summary>
                 <div className="receiptBox">
-                  <p className="logline">LP permanent lock {fmt(facts.lpLockedPct)}% · LP vesting {fmt(facts.lpVestingPct)}% · LP unlocked {fmt(facts.lpUnlockedPct)}%</p>
-                  <p className="logline">Team vesting escrow {fmt(Number(formatUnits(BigInt(String(facts.lockedTotal ?? 0)), selected.decimals ?? 9)))} tokens ({fmt(facts.lockedPctOfSupply)}% of supply), created at graduation</p>
-                  <p className="logline">Creator fee share {fmt(facts.creatorSharePct)}% of non-protocol · trading fee {facts.cliffFeeBps} bps · migration fee {facts.migrationFeeBps} bps</p>
-                  <p className="logline">Partner recipient <a href={addrUrl(facts.partnerRecipient)} target="_blank" rel="noreferrer">{short(facts.partnerRecipient)}</a> · LP partner <a href={addrUrl(facts.lpPartner)} target="_blank" rel="noreferrer">{short(facts.lpPartner)}</a> · <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">Config registry</a></p>
-                  <p className="logline">Score weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. On-chain facts only, not a safety claim.</p>
+                  <p className="logline">Liquidity locked for good {fmt(facts.lpLockedPct)}% · released over time {fmt(facts.lpVestingPct)}% · free {fmt(facts.lpUnlockedPct)}%</p>
+                  <p className="logline">Team share held back {humanUnits(BigInt(String(facts.lockedTotal ?? 0)), selected.decimals ?? 9)} tokens ({fmt(facts.lockedPctOfSupply)}% of supply), locked when the pool opens</p>
+                  <p className="logline">Creator fee share {fmt(facts.creatorSharePct)}% of trading fees · trading fee {bpsPct(facts.cliffFeeBps)} ({facts.cliffFeeBps} bps, 100 bps = 1%) · pool opening fee {bpsPct(facts.migrationFeeBps)}</p>
+                  <p className="logline">Partner recipient <a href={addrUrl(facts.partnerRecipient)} target="_blank" rel="noreferrer">{short(facts.partnerRecipient)}</a> · liquidity partner <a href={addrUrl(facts.lpPartner)} target="_blank" rel="noreferrer">{short(facts.lpPartner)}</a> · <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">Config registry</a></p>
+                  <p className="logline">Score weights: liquidity locked for good 40, released over time 20, team share held back 20, fee restraint 20.</p>
                 </div>
                 </details>
               )}
@@ -999,55 +1169,65 @@ export default function App() {
                   ))}
                 </tbody>
               </table>
-              {creatorRecord && <p className="sub"><b>Creator track record in this discovery window:</b> {creatorRecord.launches} launches · {creatorRecord.migrated} migrated · {creatorRecord.covenant} with covenant · average Covenant Score {creatorRecord.avgScore ?? 'unread'}. Window data only, not a reputation guarantee.</p>}
-              <p className="sub">Status changes only when the underlying chain state changes: Config facts, curve status, lock read, fee vault read. Nothing here is a safety claim.</p>
+              {creatorRecord && <p className="sub"><b>Creator track record in this discovery window:</b> {creatorRecord.launches} launches · {creatorRecord.migrated} pool open · {creatorRecord.covenant} with locks · average score {creatorRecord.avgScore ?? 'not read yet'}. Window data only, not a reputation guarantee.</p>}
+              <p className="sub">Status changes only when the chain state changes.</p>
               </details>
-              <h3>Trade on the curve</h3>
-              <div className="row">
-                <button className={`btn ${side === 'buy' ? 'primary' : 'ghost'}`} onClick={() => setSide('buy')}>Buy with WETH</button>
-                <button className={`btn ${side === 'sell' ? 'primary' : 'ghost'}`} onClick={() => setSide('sell')}>Sell token</button>
-                {[0.001, 0.002, 0.005, 0.01].map((v) => <button key={v} className="btn tiny ghost" onClick={() => setAmount(String(v))}>{v}</button>)}
-                {side === 'sell' && balances.token && <button className="btn tiny ghost" onClick={() => setAmount(String(Number(balances.token) / 4))}>Sell 25%</button>}
+              <div className="receiptBox tradePanel">
+              <h2 className="stepHead">Trade on the launch curve</h2>
+              {curveState && curveStateFor === selected.curve && curveState.status !== 1 && (
+                <p className="sub">Trading on the curve is closed for this token. Status: <b>{STATUS[curveState.status]}</b>. Preview and trade buttons stay off.</p>
+              )}
+              <div className="row" role="group" aria-label="Buy or sell">
+                <button className={`btn ${side === 'buy' ? 'primary' : 'ghost'}`} aria-pressed={side === 'buy'} onClick={() => setSide('buy')}>Buy with WETH</button>
+                <button className={`btn ${side === 'sell' ? 'primary' : 'ghost'}`} aria-pressed={side === 'sell'} onClick={() => setSide('sell')}>Sell {selected.symbol || 'token'}</button>
+                {[0.001, 0.002, 0.005, 0.01].map((v) => <button key={v} className="btn tiny ghost" aria-pressed={amount === String(v)} onClick={() => setAmount(String(v))}>{v} {side === 'buy' ? 'WETH' : (selected.symbol || 'token')}</button>)}
+                {side === 'sell' && balances.token && <button className="btn tiny ghost" onClick={() => setAmount(String(Number(balances.token) / 4))}>Sell 25% of mine</button>}
               </div>
-              <label className="field">Amount ({side === 'buy' ? 'WETH' : selected.symbol || 'token'})
+              <label className="field">Amount ({side === 'buy' ? 'WETH you spend' : `${selected.symbol || 'token'} you sell`})
                 <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
-              {account && <p className="sub">Your balances: {balances.eth} ETH gas · {balances.weth} WETH · {balances.token} {selected.symbol}</p>}
+              {account
+                ? <p className="sub">Your balances: {humanStr(balances.eth)} ETH for gas · {humanStr(balances.weth)} WETH · {humanStr(balances.token)} {selected.symbol}</p>
+                : <p className="sub">You are signed out. You can preview a buy or sell without a wallet. Connect a wallet to see your balances and to trade. Testnet only, no real money.</p>}
+              <p className="sub">Slippage limit 1%: if the price moves more than that before your trade lands, it does not go through at a worse price.</p>
               <div className="row">
-                <button className="btn ghost" onClick={getQuote} disabled={!!busy}>Quote</button>
-                <button className="btn ghost" onClick={wrap} disabled={!!busy}>Wrap ETH</button>
-                <button className="btn primary" onClick={() => trade(false)} disabled={!!busy || !account}>{account ? (side === 'buy' ? 'Buy' : 'Sell') : 'Connect wallet to trade'}</button>
+                <button className="btn ghost" onClick={getQuote} disabled={!!busy || curveState?.status !== 1}>Preview {side}</button>
+                <button className="btn ghost" onClick={account ? wrap : connect} disabled={!!busy}>{account ? 'Convert ETH to WETH' : 'Connect wallet to convert ETH'}</button>
+                <button className="btn primary" onClick={account ? () => trade(false) : connect} disabled={!!busy || (account ? curveState?.status !== 1 : false)}>{account ? (side === 'buy' ? 'Buy' : 'Sell') : 'Connect wallet to trade'}</button>
                 <button className="btn ghost" onClick={() => selected && refreshCurve(selected).catch(fail)} disabled={!!busy}>Refresh state</button>
               </div>
-              {quote && <p className="sub">Quote at block {Number(quote.block).toLocaleString('en-US')}: out <b>{quote.side === 'buy' ? formatUnits(quote.amountOut, selected.decimals ?? 9) + ' ' + (selected.symbol || '') : formatEther(quote.amountOut) + ' WETH'}</b> · fee {quote.fee.toString()} raw · fill class <b>{quote.fill.kind}</b> · consumed {quote.fill.consumedAmountIn.toString()} raw · refundable {quote.fill.refundableAmountIn.toString()} raw. Re-planned fresh before signing, 1% slippage floor, exact approval only.</p>}
+              {(busy || error) && <p className="sub" role="status">{busy ? `${busy}…` : error}</p>}
+              {quote && <div className="quoteBox"><p className="sub">Preview at block {Number(quote.block).toLocaleString('en-US')}: you receive about <b>{quote.side === 'buy' ? humanUnits(quote.amountOut, selected.decimals ?? 9) + ' ' + (selected.symbol || '') : humanEth(quote.amountOut) + ' WETH'}</b>, and at least <b>{quote.side === 'buy' ? humanUnits((quote.amountOut * 99n) / 100n, selected.decimals ?? 9) + ' ' + (selected.symbol || '') : humanEth((quote.amountOut * 99n) / 100n) + ' WETH'}</b> after the 1% slippage limit. Checked again fresh before signing.</p>
+              <details className="rawDetail"><summary>Exact preview numbers</summary><p className="mono">amountOut {quote.amountOut.toString()} raw · fee {quote.fee.toString()} raw · fill {quote.fill.kind} · consumed {quote.fill.consumedAmountIn.toString()} raw · refundable {quote.fill.refundableAmountIn.toString()} raw</p></details></div>}
+              </div>
             </>
           ) : <EmptyCurve text="Launch a token in the studio, or pick a live launch in Discover. The covenant travels with the token into this room." />}
         </section>
 
         <section className="card span2 reveal" id="graduation">
-          <h2>Graduation cockpit</h2>
+          <h2>Opening the pool</h2>
           {selected && curveState ? (
             <details className="detailBox" open={detailOpen}>
-              <summary className="detailToggle">Graduation steps and actions · now: {STATUS[curveState.status] ?? curveState.status}</summary>
+              <summary className="detailToggle">Pool opening steps and actions · now: {STATUS[curveState.status] ?? curveState.status}</summary>
               <div className="stepsCol">
-                <p className={curveState.status >= 1 ? 'done' : ''}>1 · Trading on curve {curveState.status === 1 ? `(${(progress?.progressBps ?? 0) / 100}% to threshold)` : ''}</p>
-                <p className={curveState.status >= 2 ? 'done' : ''}>2 · Ready to migrate {curveState.status === 2 ? '(final buy landed)' : ''}</p>
-                <p className={curveState.status >= 3 ? 'done' : ''}>3 · Migrated, covenant executed {curveState.status === 3 ? `pool ${short(curveState.canonicalPool)}` : ''}</p>
+                <p className={curveState.status >= 1 ? 'done' : ''}>1 · Selling on launch curve {curveState.status === 1 ? `(${Number(((progress?.progressBps ?? 0) / 100).toFixed(2))}% of the way to opening the pool)` : ''}</p>
+                <p className={curveState.status >= 2 ? 'done' : ''}>2 · Ready to open pool {curveState.status === 2 ? '(final buy landed)' : ''}</p>
+                <p className={curveState.status >= 3 ? 'done' : ''}>3 · Pool open, locked rules carried out {curveState.status === 3 ? `pool ${short(curveState.canonicalPool)}` : ''}</p>
               </div>
-              {curveState.status === 1 && <p className="sub">The final buy is classified before signing. Only a graduation-boundary fill may partially fill: the curve consumes what it needs and refunds the rest. Set the amount in the token room above the remaining need, quote it, then close the curve.</p>}
+              {curveState.status === 1 && <p className="sub">The final buy is checked before signing. If it is more than the curve needs, the extra is refunded. Set the amount above the remaining need, preview it, then close the curve.</p>}
               <div className="row">
-                <button className="btn primary" onClick={() => trade(true)} disabled={!!busy || curveState.status !== 1}>Final buy and close curve</button>
-                <button className="btn primary" onClick={migrate} disabled={!!busy || curveState.status !== 2}>Migrate, execute covenant</button>
+                <button className="btn primary" onClick={account ? () => trade(true) : connect} disabled={!!busy || (account ? curveState.status !== 1 : false)}>{account ? 'Final buy and close curve' : 'Connect wallet for final buy'}</button>
+                <button className="btn primary" onClick={account ? migrate : connect} disabled={!!busy || (account ? curveState.status !== 2 : false)}>{account ? 'Open the pool, carry out the locks' : 'Connect wallet to open pool'}</button>
               </div>
               {curveState.status === 3 && (
                 <div className="receiptBox">
-                  <h3>Graduated pool, read only here</h3>
-                  <p className="logline">Canonical pool <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">{short(curveState.canonicalPool)}</a>{poolState ? ` · reserves ${fmt(Number(formatUnits(poolState.reserveBase, selected.decimals ?? 9)))} ${selected.symbol} / ${formatEther(poolState.reserveQuote)} WETH · pool fee ${poolState.currentFeeBps} bps` : ' · pool state unread'}</p>
-                  <p className="logline">Swapping in this pool is not offered: SDK 0.4.2 refuses the auto-route concentrated factory {short('0x9eBD78f3839996014238728b4c9C2f2A4e6759Cb')} as unsupported on chain 91342. Aftercurve stops honestly at graduation rather than routing around its own SDK.</p>
-                  <p className="logline">LP distribution and vesting escrow were executed by the migration transaction. Their receipts are the proof, linked in the receipts log and the README.</p>
+                  <h3>Opened pool, read only here</h3>
+                  <p className="logline">Canonical pool <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">{short(curveState.canonicalPool)}</a>{poolState ? ` · reserves ${humanUnits(poolState.reserveBase, selected.decimals ?? 9)} ${selected.symbol} / ${humanEth(poolState.reserveQuote)} WETH · pool fee ${bpsPct(poolState.currentFeeBps)}` : ' · pool state unread'}</p>
+                  <p className="logline">Swapping in this pool is not offered here yet. The pool itself is readable above.</p>
+                  <p className="logline">Liquidity handout and team locks were carried out by the pool opening transaction. Its receipt is the proof.</p>
                 </div>
               )}
-              <h3>After graduation housekeeping</h3>
-              <p className="sub">Leftover base goes to the covenant leftover receiver. Surplus quote can be claimed while migration is ready. Creator transfer is a handover, not a covenant edit: the Config does not change.</p>
+              <h3>After pool opening housekeeping</h3>
+              <p className="sub">Leftover tokens go to the receiver named in the locked rules. Extra money in the curve can be claimed while the pool is ready to open. Creator transfer is a handover, not a rule change: the locked rules do not change.</p>
               <div className="row">
                 <button className="btn tiny" onClick={() => curveAction('leftover')} disabled={!!busy}>Withdraw leftover</button>
                 <button className="btn tiny" onClick={() => curveAction('surplus')} disabled={!!busy}>Claim surplus</button>
@@ -1060,26 +1240,30 @@ export default function App() {
         </>)}
         {view === 'unlocks' && (
         <section className="card span2 reveal" id="vesting">
-          <h1 className="pageTitle">Vesting center</h1>
-          <p className="sub">Covenant escrow and team locks, read and claimed from chain.</p>
+          <h1 className="pageTitle" data-view-title tabIndex={-1}>Unlock schedule</h1>
+          <p className="sub">See when held back tokens unlock, and claim the ones already due. This page is for team members and anyone named as a lock recipient. Everyone else can read it without a wallet.</p>
+          {!account && <div className="receiptBox"><h2 className="stepHead">Signed out</h2><p className="logline">You do not need a Config ID or a lock address to start. Your saved lock below is read automatically. Connect your wallet and this page shows whether anything is claimable for you, then lets you claim it to the recipient named in the lock.</p><button className="btn primary" onClick={connect} disabled={busy === 'Connecting wallet'}>Connect wallet</button></div>}
           {selected && facts && !lockState && (
             <div className="receiptBox">
-              <h3>Unlock board, promised side</h3>
-              <p className="logline">Team escrow promised in Config {selected.configId}: {fmt(Number(formatUnits(BigInt(String(facts.lockedTotal ?? 0)), displayDecimals)))} {displaySymbol} ({fmt(facts.lockedPctOfSupply)}% of supply), created at graduation.</p>
-              <p className="logline">LP vesting promised: {fmt(facts.lpVestingPct)}% of graduated LP. Read the token lock below for claimed, claimable, cliff and the next unlock from chain.</p>
+              <h2 className="stepHead">What the locked rules promise</h2>
+              <p className="logline">Team share held back in Config {selected.configId}: {humanUnits(BigInt(String(facts.lockedTotal ?? 0)), displayDecimals)} {displaySymbol} ({fmt(facts.lockedPctOfSupply)}% of supply), locked when the pool opens.</p>
+              <p className="logline">Liquidity released over time: {fmt(facts.lpVestingPct)}% of the pool. The schedule below shows claimed, claimable, first unlock and next unlock from chain.</p>
             </div>
           )}
-          <label className="field">TokenLock address<input placeholder="0x…" value={lockAddr} onChange={(e) => setLockAddr(e.target.value)} /></label>
+          <label className="field">Lock address (saved locks read automatically)<input placeholder="0x…" value={lockAddr} onChange={(e) => setLockAddr(e.target.value)} /></label>
           <div className="row">
             <button className="btn" onClick={() => readLock(lockAddr)} disabled={!!busy}>Read lock</button>
-            <button className="btn primary" onClick={claimLock} disabled={!!busy || !lockState}>Claim vested</button>
+            <button className="btn primary" onClick={account ? claimLock : connect} disabled={!!busy || (account ? (!lockState || lockState.claimable === 0n) : false)}>{account ? 'Claim unlocked tokens' : 'Connect wallet to claim'}</button>
           </div>
+          <p className="sub" role="status">{busy ? `${busy}…` : error ? error : !lockState ? 'Reading the saved lock from chain…' : lockState.claimable === 0n ? 'Nothing is claimable yet. The next unlock date is on the board below.' : account ? 'Claim sends the unlocked amount to the recipient named in the lock. A simulation runs first.' : 'Connect the recipient wallet to claim. A simulation runs first.'}</p>
+          <div className="unlockBoardSlot" aria-live="polite">
           {savedLocks.length > 0 && <div className="row">{savedLocks.map((a) => <button key={a} className="btn tiny ghost" onClick={() => readLock(a)}>{short(a)}</button>)}</div>}
           {lockState && (
             <div className="receiptBox">
               <p className="logline">Recipient <a href={addrUrl(lockState.recipient)} target="_blank" rel="noreferrer">{short(lockState.recipient)}</a> · token <a href={addrUrl(lockState.token)} target="_blank" rel="noreferrer">{short(lockState.token)}</a> · creator {short(lockState.creator)}</p>
-              <p className="logline">Total {lockState.totalAmount.toString()} raw · claimed {lockState.totalClaimed.toString()} · claimable now <b>{lockState.claimable.toString()}</b> · balance held {lockState.tokenBalance.toString()}</p>
-              <p className="logline">Cliff at {new Date(Number(lockState.cliffTime) * 1000).toLocaleString('en-GB')} · {lockState.numberOfPeriods} periods every {lockState.frequency.toString()}s · ends {new Date(Number(lockState.endTime) * 1000).toLocaleString('en-GB')}{lockState.completed ? ' · completed' : ''}{lockState.cancelled ? ' · cancelled' : ''}</p>
+              <p className="logline">Total locked {humanUnits(lockState.totalAmount, boardDecimals)} {boardSymbol} · already claimed {humanUnits(lockState.totalClaimed, boardDecimals)} · claimable now <b>{humanUnits(lockState.claimable, boardDecimals)} {boardSymbol}</b> · still held {humanUnits(lockState.tokenBalance, boardDecimals)}</p>
+              <details className="rawDetail"><summary>Exact chain numbers</summary><p className="mono">total {lockState.totalAmount.toString()} raw · claimed {lockState.totalClaimed.toString()} raw · claimable {lockState.claimable.toString()} raw · held {lockState.tokenBalance.toString()} raw</p></details>
+              <p className="logline">First unlock {fmtDate(Number(lockState.cliffTime))} · then {lockState.numberOfPeriods} unlocks, one every {humanStr(String(Number(lockState.frequency) / 60))} minutes · ends {fmtDate(Number(lockState.endTime))}{lockState.completed ? ' · completed' : ''}{lockState.cancelled ? ' · cancelled' : ''}</p>
               <p className="sub">Only the recipient can claim, capped at the amount reviewed in this snapshot.</p>
               {board && (
                 <>
@@ -1089,10 +1273,10 @@ export default function App() {
                     <p>Claimed<b>{fmtRaw(board.claimed)} ({fmt(board.claimedPct)}%)</b></p>
                     <p>Claimable now<b>{fmtRaw(board.claimable)} ({fmt(board.claimablePct)}%)</b></p>
                     <p>Still locked<b>{fmtRaw(board.remaining)} ({fmt(board.remainingPct)}%)</b></p>
-                    <p>Cliff<b>{board.cliffTime ? new Date(board.cliffTime * 1000).toLocaleString('en-GB') : 'none'}</b></p>
-                    <p>Next unlock<b>{board.nextUnlock ? `${fmtRaw(board.nextUnlock.amount)} ${boardSymbol} at ${new Date(board.nextUnlock.time * 1000).toLocaleString('en-GB')} (${board.nextUnlock.kind})` : board.scheduleComplete ? 'schedule complete' : 'none scheduled'}</b></p>
-                    <p>Schedule ends<b>{board.endTime ? new Date(board.endTime * 1000).toLocaleString('en-GB') : 'unread'}</b></p>
-                    <p>Share of supply<b>{board.pctOfSupply !== null ? `${fmt(board.pctOfSupply)}% locked in total, ${fmt(board.remainingPctOfSupply ?? 0)}% still locked` : 'supply unread, not estimated'}</b></p>
+                    <p>First unlock<b>{board.cliffTime ? fmtDate(board.cliffTime) : 'none'}</b></p>
+                    <p>Next unlock<b>{board.nextUnlock ? `${fmtRaw(board.nextUnlock.amount)} ${boardSymbol} on ${fmtDate(board.nextUnlock.time)} (${board.nextUnlock.kind === 'cliff' ? 'first unlock' : board.nextUnlock.kind})` : board.scheduleComplete ? 'schedule complete' : 'none scheduled'}</b></p>
+                    <p>Schedule ends<b>{board.endTime ? fmtDate(board.endTime) : 'not read yet'}</b></p>
+                    <p>Share of supply<b>{board.pctOfSupply !== null ? `${fmt(board.pctOfSupply)}% locked in total, ${fmt(board.remainingPctOfSupply ?? 0)}% still locked` : 'supply not read yet, not estimated'}</b></p>
                   </div>
                   <Progress pct={board.claimedPct} label="Share of locked tokens already claimed" />
                   {board.cancelled && <p className="logline bad">This lock reports cancelled on chain. Amounts above are the last read snapshot.</p>}
@@ -1105,45 +1289,48 @@ export default function App() {
               )}
             </div>
           )}
-          <h3>Create a separate team lock</h3>
+          </div>
+          <h2 className="stepHead">Create a separate team lock</h2>
           <label className="field">Recipient<input placeholder="0x…" value={newLock.recipient} onChange={(e) => setNewLock({ ...newLock, recipient: e.target.value })} /></label>
           <div className="row3">
             <label className="field">Amount (token)<input inputMode="decimal" value={newLock.amount} onChange={(e) => setNewLock({ ...newLock, amount: e.target.value })} /></label>
-            <label className="field">Cliff (minutes)<input inputMode="numeric" value={newLock.cliffMinutes} onChange={(e) => setNewLock({ ...newLock, cliffMinutes: e.target.value })} /></label>
+            <label className="field">First unlock after (minutes)<input inputMode="numeric" value={newLock.cliffMinutes} onChange={(e) => setNewLock({ ...newLock, cliffMinutes: e.target.value })} /></label>
             <label className="field">Periods<input inputMode="numeric" value={newLock.periods} onChange={(e) => setNewLock({ ...newLock, periods: e.target.value })} /></label>
           </div>
           <label className="field">Every (minutes)<input inputMode="numeric" value={newLock.freqMinutes} onChange={(e) => setNewLock({ ...newLock, freqMinutes: e.target.value })} /></label>
-          <p className="sub">10% cliff, remainder split evenly. Approval is exact, then the plan is rebuilt at a fresh block before creation.</p>
-          <button className="btn" onClick={createLock} disabled={!!busy || !account}>{account ? 'Create team lock' : 'Connect wallet to create a lock'}</button>
+          <p className="sub">10% at first unlock, the rest split evenly. Approval is for the exact amount only.</p>
+          <button className="btn" onClick={account ? createLock : connect} disabled={!!busy}>{account ? 'Create team lock' : 'Connect wallet to create a lock'}</button>
         </section>
 
         )}
         {view === 'portfolio' && (<>
         <section className="card reveal" id="fees">
-          <h1 className="pageTitle">Portfolio</h1>
-          <p className="sub">Creator and partner fees, split exactly as the covenant says. Connect the earning wallet to claim.</p>
+          <h1 className="pageTitle" data-view-title tabIndex={-1}>Fees and wallet</h1>
+          <p className="sub">Creator and partner fees, split exactly as the locked rules say. Connect the earning wallet to claim. Testnet only, no real money.</p>
           {claimable ? claimable.map((r: any) => (
-            <p key={r.label} className="logline">{r.label} {short(r.addr)} · claimable <b>{formatEther(r.weth)} WETH</b> · <b>{selected ? formatUnits(r.token, selected.decimals ?? 9) : '0'} {selected?.symbol}</b></p>
+            <p key={r.label} className="logline">{r.label} {short(r.addr)} · claimable <b>{humanEth(r.weth)} WETH</b> · <b>{selected ? humanUnits(r.token, selected.decimals ?? 9) : '0'} {selected?.symbol}</b></p>
           )) : <p className="sub">Connect a wallet and pick a launch to read claimable fees for you, the creator and the partner.</p>}
+          {claimable && <details className="rawDetail"><summary>Exact chain numbers</summary>{claimable.map((r: any) => <p key={r.label} className="mono">{r.label}: {r.weth.toString()} raw WETH · {r.token.toString()} raw token</p>)}</details>}
           <div className="row">
-            <button className="btn primary" onClick={() => claimFees('weth')} disabled={!!busy || !account}>Claim my WETH fees</button>
-            <button className="btn ghost" onClick={() => claimFees('token')} disabled={!!busy || !account}>Claim my token fees</button>
+            <button className="btn primary" onClick={account ? () => claimFees('weth') : connect} disabled={!!busy}>{account ? 'Claim my WETH fees' : 'Connect wallet to claim fees'}</button>
+            <button className="btn ghost" onClick={account ? () => claimFees('token') : connect} disabled={!!busy}>{account ? 'Claim my token fees' : 'Connect wallet to claim fees'}</button>
           </div>
+          {(busy || error) && <p className="sub" role="status">{busy ? `${busy}…` : error}</p>}
           <label className="field">Delegate or new creator address<input placeholder="0x…" value={delegate} onChange={(e) => setDelegate(e.target.value)} /></label>
-          <button className="btn" onClick={setFeeDelegate} disabled={!!busy || !account}>Set fee claim delegate</button>
-          <p className="sub">Treasury compounding, honestly: claim partner fees to the treasury, then the treasury decides. No automatic loop is promised while graduated pool trading is unsupported in the SDK catalog.</p>
+          <button className="btn" onClick={account ? setFeeDelegate : connect} disabled={!!busy}>{account ? 'Set fee claim delegate' : 'Connect wallet to set delegate'}</button>
+          <p className="sub">Partner fees are claimed to the treasury, then the treasury decides what to do with them. No automatic reinvestment loop is promised.</p>
         </section>
 
         <section className="card reveal" id="portfolio">
-          <h2>Portfolio</h2>
+          <h2>Wallet and receipts</h2>
           {account ? (
             <>
               <p className="logline mono">{account}</p>
-              <p className="logline">{balances.eth} ETH gas · {balances.weth} WETH{selected ? ` · ${balances.token} ${selected.symbol}` : ''}</p>
+              <p className="logline">{humanStr(balances.eth)} ETH for gas · {humanStr(balances.weth)} WETH{selected ? ` · ${humanStr(balances.token)} ${selected.symbol}` : ''}</p>
               <p className="logline">Watching {watch.length} launches · {savedLocks.length} saved locks · {log.filter((l) => l.hash).length} receipt transactions this browser</p>
               <p className="sub">Position value and PnL are not shown: without a complete cost basis they would be invented numbers. Balances, claimable fees and vesting are read from chain.</p>
             </>
-          ) : <p className="sub">Connect a wallet to see balances, claimable fees and your receipts. Discovery and covenant reading work signed out.</p>}
+          ) : <p className="sub">Connect a wallet to see balances, claimable fees and your receipts. Discovery and reading locked rules work signed out.</p>}
           <h3>Receipts</h3>
           {log.length === 0 && <EmptyCurve text="Every simulation, approval and confirmed transaction will appear here with its explorer link." />}
           {log.map((l, i) => (
@@ -1157,39 +1344,40 @@ export default function App() {
         <div className="footerGrid">
           <div>
             <p className="brand footerBrand"><span className="curveMark" aria-hidden="true" /> Aftercurve</p>
-            <p>Lock the graduation promise before the token exists. Built for mainnet shape, proven on GIWA Sepolia testnet. No mainnet date is claimed.</p>
+            <p>A token launchpad where the locks are written before the token is sold. Proven on GIWA Sepolia testnet. No real money, no mainnet date claimed.</p>
           </div>
           <nav aria-label="Footer">
-            <h3>Explore</h3>
+            <h2 className="footerHead">Explore</h2>
             {([['discover', 'Discover'], ['create', 'Create'], ['token', 'Token'], ['unlocks', 'Unlocks'], ['portfolio', 'Portfolio']] as [View, string][]).map(([v, label]) => <button key={v} className="footerLink" onClick={() => go(v)}>{label}</button>)}
           </nav>
           <div>
-            <h3>Contracts</h3>
+            <h2 className="footerHead">Contracts</h2>
             <p>LaunchFactory <a href={addrUrl(FACTORY)} target="_blank" rel="noreferrer">{short(FACTORY)}</a></p>
             <p>ConfigRegistry <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">{short(REGISTRY)}</a></p>
             <p>TokenLock factory <a href={addrUrl(LOCK_FACTORY)} target="_blank" rel="noreferrer">{short(LOCK_FACTORY)}</a></p>
           </div>
           <div>
-            <h3>Honesty</h3>
-            <p>Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
+            <h2 className="footerHead">Honesty</h2>
+            <p>Every transaction is simulated before your wallet signs, and approvals are for the exact amount only.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.10.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
+        <p className="footerMeta">Aftercurve v0.11.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
-        <h2 id="scoreModalTitle">How Covenant Score works</h2>
-        <p className="sub">Four published weights over immutable Config facts. Nothing off-chain, nothing estimated.</p>
+        <h2 id="scoreModalTitle">How the score works</h2>
+        <button className="modalClose" aria-label="Close" onClick={() => scoreDialogRef.current?.close()}>×</button>
+        <p className="sub">Score is out of 100. Higher means more is locked. It is not a safety guarantee. Four published weights over the locked launch rules.</p>
         <ul className="scoreWeights">
-          <li><b>LP permanent lock</b><span>40 points</span></li>
-          <li><b>LP vesting</b><span>20 points</span></li>
-          <li><b>Team escrow</b><span>20 points</span></li>
+          <li><b>Liquidity locked for good</b><span>40 points</span></li>
+          <li><b>Liquidity released over time</b><span>20 points</span></li>
+          <li><b>Team share held back</b><span>20 points</span></li>
           <li><b>Fee restraint</b><span>20 points</span></li>
         </ul>
-        <p className="sub">Flags call out unlocked LP, thin escrow, or heavy fees. A high score means a stronger lock, never a safe token.</p>
+        <p className="sub">Flags call out free liquidity, a thin team lock, or heavy fees.</p>
         <form method="dialog"><button className="btn primary">Got it</button></form>
       </dialog>
-      {toast && <div className="toast" role="status" aria-live="polite"><span className="toastSeal" aria-hidden="true">✓</span>{toast}</div>}
-      {showTop && <button className="backTop" aria-label="Back to top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>↑ Top</button>}
+      <div className="toastLive" role="status" aria-live="polite">{toast && <div className="toast"><span className="toastSeal" aria-hidden="true">✓</span>{toast}</div>}</div>
+      {showTop && <button className="backTop" aria-label="Back to top" onClick={() => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' })}>↑ Top</button>}
     </div>
   );
 }

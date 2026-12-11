@@ -339,3 +339,16 @@
 }
 :root[data-style="prisma"] .chartPanel svg{max-height:308px}
 @media(max-width:900px){:root[data-style="prisma"] .chartPanel svg{max-height:248px}}
+
+/* v0.11.0: Prisma Malam keeps its look, geometry and states fixed. */
+:root[data-style] .top{flex-wrap:nowrap}
+@media(max-width:1499px){:root[data-style] .netPill{display:none}}
+:root[data-style="prisma"] .btn.primary:disabled{background:var(--surface);color:var(--muted);box-shadow:none}
+:root[data-style="prisma"] .btn:disabled{opacity:1}
+:root[data-style="prisma"][data-theme="light"] .progress{background:#c3cff5}
+:root[data-style="prisma"][data-theme="light"] .sliderRow input[type="range"]{border-color:#94a7e8}
+:root[data-style="prisma"] .sliderRow input[type="range"]{border:1.5px solid var(--line)}
+@media(max-width:900px){
+  :root[data-style="prisma"] .nav{position:fixed}
+  :root[data-style="prisma"] .top{gap:8px}
+}

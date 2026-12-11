@@ -18,13 +18,13 @@ export type CovenantFactsLike = {
  */
 export function covenantScore(f: CovenantFactsLike): { score: number; grade: string; flags: string[] } {
   const flags: string[] = [];
-  if (!f.hasCovenant) flags.push('No covenant in Config');
-  if (f.lpUnlockedPct > 20) flags.push(`High unlocked LP: ${f.lpUnlockedPct}% can move at graduation`);
-  if (f.lpLockedPct < 30) flags.push('Low permanent LP lock');
-  if (f.lockedPctOfSupply <= 0) flags.push('No team vesting escrow');
-  if (f.creatorSharePct > 70) flags.push('Creator takes most non-protocol fees');
+  if (!f.hasCovenant) flags.push('No locks promised in its launch rules');
+  if (f.lpUnlockedPct > 20) flags.push(`High free liquidity: ${f.lpUnlockedPct}% can move when the pool opens`);
+  if (f.lpLockedPct < 30) flags.push('Little liquidity locked for good');
+  if (f.lockedPctOfSupply <= 0) flags.push('No team share held back');
+  if (f.creatorSharePct > 70) flags.push('Creator takes most trading fees');
   if (f.cliffFeeBps > 300) flags.push('High trading fee');
-  if (f.migrationFeeBps > 500) flags.push('High migration fee');
+  if (f.migrationFeeBps > 500) flags.push('High pool opening fee');
 
   const lockPts = Math.min(40, (f.lpLockedPct / 100) * 40);
   const vestPts = Math.min(20, (f.lpVestingPct / 100) * 40);
@@ -39,10 +39,10 @@ export function covenantSummary(name: string, symbol: string, configId: string |
   const s = covenantScore(f);
   return [
     `${name} (${symbol}) on Aftercurve, Config ${configId}`,
-    `Covenant Score ${s.score}/100, ${s.grade} (on-chain facts only, not a safety claim)`,
-    `LP permanent lock ${f.lpLockedPct}%, LP vesting ${f.lpVestingPct}%, LP unlocked ${f.lpUnlockedPct}%`,
-    `Team vesting escrow ${f.lockedPctOfSupply}% of supply, created at graduation`,
-    `Creator fee share ${f.creatorSharePct}% of non-protocol, trading fee ${f.cliffFeeBps} bps, migration fee ${f.migrationFeeBps} bps`,
+    `Score ${s.score} of 100, ${s.grade}. Higher means more is locked. Not a safety guarantee.`,
+    `Liquidity locked for good ${f.lpLockedPct}%, released over time ${f.lpVestingPct}%, free ${f.lpUnlockedPct}%`,
+    `Team share held back ${f.lockedPctOfSupply}% of supply, locked when the pool opens`,
+    `Creator fee share ${f.creatorSharePct}% of trading fees, trading fee ${f.cliffFeeBps / 100}%, pool opening fee ${f.migrationFeeBps / 100}%`,
     s.flags.length ? `Flags: ${s.flags.join('; ')}` : 'Flags: none',
     'https://leira-ai.github.io/aftercurve/',
   ].join('\n');

@@ -501,3 +501,62 @@ html{scroll-padding-bottom:110px}
 html,body{overflow-x:clip}
 .railWrap{width:100%;overflow:hidden}
 .rail{width:100%}
+
+/* v0.11.0 putaran 3: nav in header flow, honest reading states, plain labels. */
+.top{gap:16px}
+.nav{margin:0 auto}
+@media(min-width:901px){
+  .nav{position:static;transform:none;width:auto;padding:0;border:none;background:transparent}
+}
+@media(max-width:1499px){.netPill{display:none!important}}
+[data-tip]:hover:after,[data-tip]:focus-visible:after{top:calc(100% + 9px);bottom:auto}
+.netPill[data-tip]:hover:after,.netPill[data-tip]:focus-visible:after{left:auto;right:0;transform:none;animation:none}
+.btn:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line);box-shadow:none;cursor:not-allowed}
+.btn.primary:disabled{background:var(--surface);color:var(--muted)}
+.connectBtn{opacity:1!important}
+.btn[aria-pressed="true"]{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.railHead{width:100%;min-width:0}
+.railTitle{flex:1 1 auto;min-width:0;white-space:normal;line-height:1.2}
+.railCount{flex:none}
+.railBtns{flex:none;margin-left:0}
+.railWrap{overflow:visible}
+.unlockBoardSlot{min-height:540px}
+@media(max-width:900px){
+  .unlockBoardSlot{min-height:680px}
+  .railTitle{font-size:18px}
+  .railCount{font-size:13px}
+  .searchKbd{display:none}
+  .wizard .navBtn{font-size:12.5px;line-height:1.25}
+}
+.compareHint{display:none}
+@media(max-width:700px){
+  .compareHint{display:block;font-weight:700}
+  .compareTable th:first-child,.compareTable td:first-child{position:sticky;left:0;background:var(--card);z-index:1}
+}
+.sliderRow input[type="range"]{border:1.5px solid var(--line);height:12px}
+.sliderNumWrap{display:flex;align-items:center;gap:4px;flex:none;font-weight:800;color:var(--muted)}
+.fieldError{display:block;color:var(--bad);font-size:13.5px;font-weight:700;margin-top:6px;line-height:1.45}
+.stepHead{font-size:19px;margin:14px 0 8px}
+.footerHead{font-size:16px;margin:2px 0 10px;color:var(--ink)}
+.footerLink{min-width:44px}
+.modal{position:relative}
+.modalClose{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:22px;cursor:pointer;line-height:1}
+.toastLive{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:95;pointer-events:none;max-width:92vw}
+.toastLive .toast{position:static;transform:none;animation:toastIn2 .42s cubic-bezier(.2,1.25,.3,1) both}
+@keyframes toastIn2{from{opacity:0;transform:translateY(22px) scale(.94)}to{opacity:1;transform:none}}
+@media(max-width:900px){.toastLive{bottom:calc(96px + env(safe-area-inset-bottom))}}
+.error,.busy{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:94;max-width:760px;margin:0 auto;box-shadow:0 20px 46px var(--shadow)}
+@media(max-width:900px){.error,.busy{bottom:calc(92px + env(safe-area-inset-bottom))}}
+.rawDetail{margin:8px 0}
+.rawDetail summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:13.5px;font-weight:700;color:var(--muted)}
+.launch.isReading{border-style:dashed}
+.readingMark{font-style:italic}
+.heroCtas{margin:18px 0 4px}
+[data-view-title]:focus{outline:none}
+.tradePanel{margin-top:16px}
+.quoteBox{margin-top:10px}
+.scoreChip{flex-basis:100%}
+@media(prefers-reduced-motion:reduce){.toastLive .toast{animation:none}}
+
+.walletWord{margin-left:.35em}
+.netPill{min-height:44px}
