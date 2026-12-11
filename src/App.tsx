@@ -14,6 +14,7 @@ import { creatorAnalytics } from './analytics';
 import { isNonZeroAddress, sanitizeStoredTreasury } from './address';
 import { compareRows, toggleCompare } from './compare';
 import { resolveTheme, type ThemeChoice } from './theme';
+import { PREVIEW_STYLES, parsePreviewStyle, previewDefaultTheme } from './preview';
 
 // viem + Ammora SDK + chain clients: lazy chunk, loaded on first chain use.
 let heavyCache: Promise<any> | null = null;
@@ -132,9 +133,15 @@ function EmptyCurve({ text }: { text: string }) {
 
 export default function App() {
   const [view, setView] = useState<View>(() => fromLink() ? 'token' : 'discover');
-  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => load('theme', 'system'));
+  // Style preview (?style=konsol|lembar|prisma): opt in only, main look untouched.
+  const previewStyle = parsePreviewStyle(window.location.search);
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => previewStyle ? previewDefaultTheme(previewStyle) : load('theme', 'system'));
   const [systemDark, setSystemDark] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const theme = resolveTheme(themeChoice, systemDark);
+  useEffect(() => {
+    if (previewStyle) document.documentElement.dataset.style = previewStyle;
+    else delete document.documentElement.dataset.style;
+  }, [previewStyle]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -142,7 +149,7 @@ export default function App() {
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, [theme]);
-  const toggleTheme = () => { const next: ThemeChoice = theme === 'dark' ? 'light' : 'dark'; setThemeChoice(next); save('theme', next); };
+  const toggleTheme = () => { const next: ThemeChoice = theme === 'dark' ? 'light' : 'dark'; setThemeChoice(next); if (!previewStyle) save('theme', next); };
   const [account, setAccount] = useState<Address | ''>('');
   const walletRef = useRef<any>(null);
   const [block, setBlock] = useState('');
@@ -634,6 +641,15 @@ export default function App() {
     <div className="page">
       <a className="skipLink" href="#main">Skip to content</a>
       <div className="scrollProgress" aria-hidden="true"><span style={{ width: `${scrollPct}%` }} /></div>
+      {previewStyle && (
+        <nav className="stylePicker" aria-label="Pratinjau gaya">
+          <span className="pickerLabel">Pratinjau gaya</span>
+          {PREVIEW_STYLES.map((s) => (
+            <a key={s.id} href={`${window.location.pathname}?style=${s.id}${window.location.hash}`} aria-current={previewStyle === s.id ? 'true' : undefined}>{s.label}</a>
+          ))}
+          <a href={`${window.location.pathname}${window.location.hash}`}>Tampilan utama</a>
+        </nav>
+      )}
       <header className="top">
         <div className="brand"><span className="curveMark" aria-hidden="true" /> Aftercurve</div>
         <nav className="nav" aria-label="Main">
