@@ -63,6 +63,48 @@ token exists, and writes them into contracts.
   the promise, score, and flags for posting anywhere.
 - Open Graph and Twitter card metadata for link previews.
 
+## Development beyond the MVP (v0.3.0)
+
+The covenant becomes a public, checkable record instead of a screen only
+the buyer who was there can see. Judges and buyers try it directly on
+GIWA Sepolia testnet, there is no demo mode.
+
+- **Public Covenant page per token**: a stable hash-query URL carrying
+  token and curve that opens without a wallet and shows token, curve,
+  Config, creator, partner, Covenant Score, risk flags, graduation
+  status, pool and explorer links, with a copy-link button. Every number
+  is read from chain, signed out or not.
+- **Promise status engine**: each covenant promise carries a status read
+  from chain state only: promised, waiting for graduation, active,
+  fulfilled, unlocked on schedule, or not supported by the SDK. Covered
+  promises: immutable fee recipients, LP lock, LP vesting, team escrow,
+  fee claims, and pool swapping. The last one honestly reads not
+  supported by the SDK, see the limits below.
+- **Unlock board**: from the locks actually read plus Config facts:
+  total, claimed, claimable, cliff, next unlock, end, and percent of
+  supply locked. The schedule is computed by a pure, unit-tested
+  function. Holder concentration is not claimed, there is no holder data
+  behind it.
+- **Unlock notifications without a backend**: download an ICS calendar
+  file for the next unlock, or copy a plain-text reminder. The ICS
+  carries time, token, amount and the Covenant page link. No account, no
+  server.
+- **Creator analytics**: launches, migrated, with covenant, average
+  Covenant Score and stage distribution, counted from the same discovery
+  window and labelled as that window. Not volume, not active users.
+- **Written security audit and swap re-probe**: the frontend surface
+  (immutable Config, exact approvals, recipient addresses, token
+  metadata XSS, external links, private keys, SDK unsupported paths) is
+  audited in writing with severities and statuses, and the
+  post-graduation swap was re-probed against SDK 0.4.2 on 11 Dec 2026.
+  Pool state reads fine at block 43609260, the quote still fails with the
+  unsupported concentrated factory message, so pool swapping stays
+  read-only and unimplemented rather than routed around the SDK.
+- **Judge guide and community kit**: a 3-minute testnet walkthrough with
+  an evidence table and honest limits, plus ready-to-post drafts whose
+  claims match the proof. Nothing is posted or submitted without final
+  approval.
+
 ## Honest limits
 
 - Testnet only. No real funds.
@@ -169,5 +211,7 @@ node scripts/e2e.mjs run    # covenant launch, final buy, migrate, vesting, fees
 - `src/covenant.ts`: covenant input, presets, portable Config builder and
   covenant facts read back from an on-chain Config.
 - `src/App.tsx`: discovery with covenant badges, studio, token room,
-  graduation cockpit, vesting center, fee center, portfolio and receipts.
+  graduation cockpit, vesting center, fee center, portfolio and receipts,
+  plus the v0.3.0 public Covenant page, promise status engine, unlock
+  board, ICS unlock download and window-labelled creator analytics.
 - `scripts/e2e.mjs`: the burner-wallet end-to-end proof above.
