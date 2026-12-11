@@ -9,7 +9,7 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 let fail = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok' : 'FAIL'} ${name}`); if (!ok) fail++; };
 
-check('version 0.14.1', pkg.version === '0.14.1');
+check('version 0.15.0', pkg.version === '0.15.0');
 check('carousel region with roledescription', app.includes('aria-roledescription="carousel"'));
 check('carousel keyboard arrows', app.includes("e.key === 'ArrowRight'") && app.includes("e.key === 'ArrowLeft'"));
 check('carousel scroll snap rail', css.includes('scroll-snap-type:x mandatory'));
@@ -36,7 +36,7 @@ check('reduced motion block', css.includes('@media(prefers-reduced-motion:reduce
 check('favicon and manifest', idx.includes('favicon.svg') && idx.includes('site.webmanifest'));
 check('og image large card', idx.includes('og.png') && idx.includes('summary_large_image'));
 check('theme color both modes', (idx.match(/theme-color/g) || []).length >= 2);
-check('footer grid', app.includes('footerGrid') && app.includes('v0.14.1'));
+check('footer grid', app.includes('footerGrid') && app.includes('v0.15.0'));
 check('plain hero launchpad', app.includes('Token launchpad') && app.includes('no real money'));
 check('score label attached', app.includes('higher means more is locked'));
 check('human status labels', app.includes('Selling on launch curve') && app.includes('Pool open'));

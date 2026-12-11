@@ -26,7 +26,7 @@ type Launch = { token: Address; curve: Address; configId: string; creator: Addre
 type LogLine = { text: string; hash?: string; ok?: boolean; at?: number };
 
 // Filled from the verified testnet run in scripts/proof.json. Empty until then.
-const DEMO = { token: '0xdFD5CD0ED1C30FD81768863de2dDeB1CccD63AEc', curve: '0x7dDDFD949Bf97DE4f06d92ac363e99b1Fe188e35', configId: '186', creator: '0x1346479278d70C4FBaC34814Aa1011811A5Cd735', treasury: '0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7', lock: '0x4f61B4c08caf37B69B11db9522Afca632823f09d', symbol: 'ACURVE', name: 'Aftercurve' };
+const DEMO = { token: '0xD575Cb3Eb02764011f1E969e6Da99F3530b5E265', curve: '0x710f4280B32a48dEE1B4c027d882B9793F49fD04', configId: '189', creator: '0x1346479278d70C4FBaC34814Aa1011811A5Cd735', treasury: '0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7', lock: '0x66462927dBB91f306C15a0BA8eBb2695D1fE0788', symbol: 'SEALED', name: 'Aftercurve Sealed' };
 
 const launchTitle = (l: Launch) => l.symbol || (l.readState === 'failed' ? 'Token name could not be read' : 'Token name still reading');
 const covenantUrlFor = (l: { token: string; curve: string; configId: string }) =>
@@ -1316,7 +1316,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, and approvals are for the exact amount only.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.14.1 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
+        <p className="footerMeta">Aftercurve v0.15.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How the score works</h2>

@@ -370,3 +370,36 @@ collide at 390 px. Dependabot watches npm and GitHub Actions weekly.
 Current live version: v0.14.1. ACURVE proof covenant scores 55/100
 under the honest formula. Not yet posted or submitted, waiting for
 final approval.
+
+## v0.15.0 strong proof covenant, SEALED Config 189
+
+The first proof token ACURVE scored 55/100 because its demo vesting ran
+about 10 hours. Instead of accepting that, a second proof token was
+launched with a genuinely strong covenant, designed before launch and
+read back from chain: LP 50 percent permanently locked, 50 percent
+vesting over 390 days, 0 percent free, team escrow 10 percent of supply
+with a 90 day cliff then 12 monthly periods (450 days total), creator
+fee share 50 percent, trading fee 1 percent, migration fee 1 percent.
+Covenant Score 80/100, Strong covenant, no flags, pinned in
+`scripts/test-score.mjs`. Machine-readable proof:
+[`scripts/proof-strong.json`](scripts/proof-strong.json), script
+`scripts/proof-strong.mjs`.
+
+- Launch SEALED token `0xD575Cb3Eb02764011f1E969e6Da99F3530b5E265`,
+  curve `0x710f4280B32a48dEE1B4c027d882B9793F49fD04`, Config 189,
+  tx `0x90cb142047a9de526062d7e18c6c166713d756c85e83d17638902b2af98729e1`
+- Third parties filled the curve to 0.0198 of 0.02 WETH. Final buy
+  closed it at reserve 0.02 WETH, status ready to migrate,
+  tx `0x2866f85c469475765883b9f1a9a44b849d212ab95f3cdbb89469edef51f5b743`
+- Migration executed the covenant, canonical pool
+  `0x3fbA2E987A9c0A4CAfE97f99d2F2F500B0A0bdd4`, reserves 1,247,500
+  SEALED and 0.00499 WETH, status migrated,
+  tx `0x6ed48b5846fb0e18c2136ae54ee207af103fc0b532bac093f75eac0922551745`
+- Team vesting escrow `0x66462927dBB91f306C15a0BA8eBb2695D1fE0788`,
+  2,000,000 tokens. First unlock 200,000 tokens after the 90 day cliff,
+  so no vesting claim is possible yet, by design.
+- Creator and treasury fees claimed separately before migration, and
+  the creator migration fee claimed after. Tx hashes in the proof file.
+
+Current live version: v0.15.0, featured launch SEALED Config 189,
+score 80/100. Not yet posted or submitted, waiting for final approval.

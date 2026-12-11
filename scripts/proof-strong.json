@@ -1,0 +1,186 @@
+{
+  "chainId": 91342,
+  "steps": [
+    {
+      "step": "preview",
+      "score": {
+        "lock": 20,
+        "vest": 20,
+        "team": 20,
+        "fee": 20,
+        "total": 80
+      },
+      "thresholdWeth": "0.02",
+      "creator": "0x1346479278d70C4FBaC34814Aa1011811A5Cd735",
+      "treasury": "0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7"
+    },
+    {
+      "step": "balanceBefore",
+      "i": 0,
+      "address": "0x1346479278d70C4FBaC34814Aa1011811A5Cd735",
+      "eth": "0.004991877146778635",
+      "weth": "0.027478787878787877"
+    },
+    {
+      "step": "balanceBefore",
+      "i": 1,
+      "address": "0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7",
+      "eth": "0.002999821228466553",
+      "weth": "0.000080808080808082"
+    },
+    {
+      "step": "resume",
+      "token": "0xD575Cb3Eb02764011f1E969e6Da99F3530b5E265",
+      "curve": "0x710f4280B32a48dEE1B4c027d882B9793F49fD04",
+      "configId": "189"
+    },
+    {
+      "step": "launchOrResume",
+      "token": "0xD575Cb3Eb02764011f1E969e6Da99F3530b5E265",
+      "curve": "0x710f4280B32a48dEE1B4c027d882B9793F49fD04",
+      "configId": "189"
+    },
+    {
+      "step": "configReadback",
+      "facts": {
+        "lpLockedPct": 50,
+        "lpVestingPct": 50,
+        "lpUnlockedPct": 0,
+        "lockedPctOfSupply": 10,
+        "creatorSharePct": 50,
+        "cliffFeeBps": 100,
+        "migrationFeeBps": 100,
+        "lpVestingDays": 390,
+        "teamVestingDays": 450
+      },
+      "score": {
+        "lock": 20,
+        "vest": 20,
+        "team": 20,
+        "fee": 20,
+        "total": 80
+      },
+      "enabled": true
+    },
+    {
+      "step": "stateAfterLaunch",
+      "block": "43645081",
+      "status": 1,
+      "quoteReserve": "0.0198",
+      "threshold": "0.02",
+      "canonicalPool": "0x0000000000000000000000000000000000000000",
+      "feeVault": "0x414Be4a093fDFd7292dCa95C4D6fdD3905Ee6800"
+    },
+    {
+      "step": "buyQuote",
+      "amountIn": "0.005",
+      "amountOut": "50251.256281407",
+      "fee": "2020202020203"
+    },
+    {
+      "step": "buy",
+      "hash": "0x2866f85c469475765883b9f1a9a44b849d212ab95f3cdbb89469edef51f5b743",
+      "block": "43645134",
+      "tokenBefore": "0",
+      "tokenAfter": "0"
+    },
+    {
+      "step": "stateAfterBuy",
+      "block": "43645132",
+      "status": 1,
+      "quoteReserve": "0.0198",
+      "threshold": "0.02",
+      "canonicalPool": "0x0000000000000000000000000000000000000000",
+      "feeVault": "0x414Be4a093fDFd7292dCa95C4D6fdD3905Ee6800"
+    },
+    {
+      "step": "migrateError",
+      "error": "Ammora V4 launch is not ready to migrate"
+    },
+    {
+      "step": "stateAfterMigrate",
+      "block": "43645132",
+      "status": 1,
+      "quoteReserve": "0.0198",
+      "threshold": "0.02",
+      "canonicalPool": "0x0000000000000000000000000000000000000000",
+      "feeVault": "0x414Be4a093fDFd7292dCa95C4D6fdD3905Ee6800"
+    },
+    {
+      "step": "claimable",
+      "who": "creator",
+      "asset": "WETH",
+      "amount": "80808080808081"
+    },
+    {
+      "step": "feeClaim",
+      "who": "creator",
+      "asset": "WETH",
+      "hash": "0xa98b4579d217341b83bf6797eb5f0aa149b7b19f53eb4def622419c9b2e59e1e"
+    },
+    {
+      "step": "claimable",
+      "who": "creator",
+      "asset": "SEALED",
+      "amount": "0"
+    },
+    {
+      "step": "claimable",
+      "who": "treasury",
+      "asset": "WETH",
+      "amount": "80808080808082"
+    },
+    {
+      "step": "feeClaim",
+      "who": "treasury",
+      "asset": "WETH",
+      "hash": "0x17fc90122790bdfa8f6ef834d987a06d66a97f455b3947ec651537d821373ddf"
+    },
+    {
+      "step": "claimable",
+      "who": "treasury",
+      "asset": "SEALED",
+      "amount": "0"
+    },
+    {
+      "step": "balanceAfter",
+      "i": 0,
+      "address": "0x1346479278d70C4FBaC34814Aa1011811A5Cd735",
+      "eth": "0.004991572141297364",
+      "weth": "0.027357575757575754",
+      "sealed": "50251.256281407"
+    },
+    {
+      "step": "balanceAfter",
+      "i": 1,
+      "address": "0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7",
+      "eth": "0.002999821228466553",
+      "weth": "0.000080808080808082",
+      "sealed": "0"
+    }
+  ],
+  "token": "0xD575Cb3Eb02764011f1E969e6Da99F3530b5E265",
+  "curve": "0x710f4280B32a48dEE1B4c027d882B9793F49fD04",
+  "configId": "189",
+  "symbol": "SEALED",
+  "name": "Aftercurve Sealed",
+  "launchTx": "0x90cb142047a9de526062d7e18c6c166713d756c85e83d17638902b2af98729e1",
+  "launchBlock": "43644844",
+  "finalBuyTx": "0x2866f85c469475765883b9f1a9a44b849d212ab95f3cdbb89469edef51f5b743",
+  "migrateTx": "0x6ed48b5846fb0e18c2136ae54ee207af103fc0b532bac093f75eac0922551745",
+  "migrateBlock": "43645299",
+  "canonicalPool": "0x3fbA2E987A9c0A4CAfE97f99d2F2F500B0A0bdd4",
+  "poolReserves": {
+    "WETH": "0.00499",
+    "SEALED": "1247500"
+  },
+  "teamVestingEscrow": "0x66462927dBB91f306C15a0BA8eBb2695D1fE0788",
+  "teamEscrowTokens": "2000000",
+  "teamCliff": "200000 tokens after 90 days, then 12 monthly periods, total 450 days",
+  "feeClaims": {
+    "creatorPreMigration": "0xa98b4579d217341b83bf6797eb5f0aa149b7b19f53eb4def622419c9b2e59e1e",
+    "treasuryPreMigration": "0x17fc90122790bdfa8f6ef834d987a06d66a97f455b3947ec651537d821373ddf",
+    "creatorMigration": "0x73a0fbc9f0014e07a7f4038e6f69bd17d69b027447bd3a2df34c7d4759741477"
+  },
+  "score": 80
+}

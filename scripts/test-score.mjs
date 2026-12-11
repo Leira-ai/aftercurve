@@ -26,3 +26,11 @@ assert.ok(game.score <= 54 && game.grade !== 'Solid covenant', `game score ${gam
 const gameShort = covenantScore({ lpLockedPct: 0, lpVestingPct: 50, lpUnlockedPct: 50, lockedPctOfSupply: 10, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true, lpVestingDays: 1 / 24, teamVestingDays: 1 / 24 });
 assert.ok(gameShort.score < game.score - 15, `short ${gameShort.score} vs long ${game.score}`);
 console.log('game cases OK', { game: game.score, gameShort: gameShort.score });
+
+// SEALED strong proof covenant, Config 189, read back from chain:
+// LP 50 locked, 50 vesting 390d, 0 free, team 10% vesting 450d.
+const sealed = covenantScore({ lpLockedPct: 50, lpVestingPct: 50, lpUnlockedPct: 0, lockedPctOfSupply: 10, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true, lpVestingDays: 390, teamVestingDays: 450 });
+assert.equal(sealed.score, 80, `SEALED score ${sealed.score}`);
+assert.equal(sealed.grade, 'Strong covenant');
+assert.equal(sealed.flags.length, 0, `SEALED flags ${sealed.flags}`);
+console.log('sealed OK', sealed.score);
