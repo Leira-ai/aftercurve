@@ -20,6 +20,8 @@ import { buildUnlockIcs, unlockBoard, unlockReminderText } from './unlock';
 import { buildCovenantUrl, parseCovenantLink } from './link';
 import { creatorAnalytics } from './analytics';
 import { isNonZeroAddress, sanitizeStoredTreasury } from './address';
+import { compareRows, toggleCompare } from './compare';
+import { resolveTheme, type ThemeChoice } from './theme';
 
 type Launch = { token: Address; curve: Address; configId: string; creator: Address; block: string; name?: string; symbol?: string; decimals?: number; status?: number; progressBps?: number; facts?: any; quoteReserve?: string; threshold?: string };
 type LogLine = { text: string; hash?: string; ok?: boolean };
@@ -47,13 +49,28 @@ const fromLink = (): Launch | null => {
   return link ? { token: link.token as Address, curve: link.curve as Address, configId: link.configId, creator: ZERO, block: '' } : null;
 };
 
+type View = 'discover' | 'create' | 'token' | 'unlocks' | 'portfolio';
 export default function App() {
+  const [view, setView] = useState<View>(() => fromLink() ? 'token' : 'discover');
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => load('theme', 'system'));
+  const [systemDark, setSystemDark] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const theme = resolveTheme(themeChoice, systemDark);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [theme]);
+  const toggleTheme = () => { const next: ThemeChoice = theme === 'dark' ? 'light' : 'dark'; setThemeChoice(next); save('theme', next); };
   const [account, setAccount] = useState<Address | ''>('');
   const walletRef = useRef<any>(null);
   const [block, setBlock] = useState('');
   const [launches, setLaunches] = useState<Launch[]>(() => load('launches', []));
   const [discovering, setDiscovering] = useState(false);
-  const [stageFilter, setStageFilter] = useState<'all' | 'trading' | 'near' | 'ready' | 'migrated' | 'covenant'>('all');
+  const [stageFilter, setStageFilter] = useState<'all' | 'trading' | 'near' | 'ready' | 'migrated' | 'covenant' | 'watching'>('all');
+  const [compare, setCompare] = useState<string[]>(() => load('compare', []));
+  const [createStep, setCreateStep] = useState<number>(1);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'new' | 'progress' | 'score'>('new');
   const [copiedKey, setCopiedKey] = useState('');
@@ -149,12 +166,12 @@ export default function App() {
     if (!selected && DEMO.curve) setSelected({ token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9 });
   }, []); // eslint-disable-line
   useEffect(() => {
-    const onHash = () => { const linked = fromLink(); if (linked) { setSelected(linked); document.getElementById('token')?.scrollIntoView({ behavior: 'smooth' }); } };
+    const onHash = () => { const linked = fromLink(); if (linked) { setSelected(linked); setView('token'); window.scrollTo({ top: 0 }); } };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const selectLaunch = (l: Launch) => {
-    setSelected(l);
+    setSelected(l); setView('token'); window.scrollTo({ top: 0 });
     window.history.replaceState(null, '', covenantUrlFor(l));
   };
   const copyCovenantLink = async (l: Launch) => {
@@ -409,6 +426,7 @@ export default function App() {
     if (stageFilter === 'ready') return l.status === 2;
     if (stageFilter === 'migrated') return l.status === 3;
     if (stageFilter === 'covenant') return !!l.facts?.hasCovenant;
+    if (stageFilter === 'watching') return watch.includes(l.curve);
     return true;
   }).sort((a, b) => sortBy === 'progress' ? (b.progressBps ?? 0) - (a.progressBps ?? 0)
     : sortBy === 'score' ? (b.facts ? covenantScore(b.facts).score : -1) - (a.facts ? covenantScore(a.facts).score : -1)
@@ -449,45 +467,67 @@ export default function App() {
     if (await copyText(text)) { setCopiedKey('reminder'); say('Unlock reminder copied. Paste it anywhere.'); }
   };
 
+  const featured = [...launches].filter((l) => l.facts?.hasCovenant).sort((a, b) => covenantScore(b.facts).score - covenantScore(a.facts).score)[0] || launches[0] || { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true } };
+  const compareLaunches = compare.map((c) => launches.find((l) => l.curve === c)).filter(Boolean) as Launch[];
+  const creatorRecord = displayCreator ? analytics.rows.find((r) => r.creator.toLowerCase() === String(displayCreator).toLowerCase()) : undefined;
+  const go = (v: View) => { setView(v); window.scrollTo({ top: 0 }); };
+
   return (
     <div className="page">
       <header className="top">
         <div className="brand"><span className="curveMark" /> Aftercurve</div>
-        <nav className="nav">
-          <a href="#discover">Discover</a><a href="#studio">Studio</a><a href="#token">Token</a>
-          <a href="#graduation">Graduation</a><a href="#vesting">Vesting</a><a href="#fees">Fees</a><a href="#portfolio">Portfolio</a>
+        <nav className="nav" aria-label="Main">
+          {([['discover', 'Discover'], ['create', 'Create'], ['token', 'Token'], ['unlocks', 'Unlocks'], ['portfolio', 'Portfolio']] as [View, string][]).map(([v, label]) => (
+            <button key={v} className={`navBtn ${view === v ? 'active' : ''}`} onClick={() => go(v)} aria-current={view === v ? 'page' : undefined}>{label}</button>
+          ))}
         </nav>
         <div className="topmeta">
           <span>GIWA Sepolia · 91342{block ? ` · block ${Number(block).toLocaleString('en-US')}` : ''}</span>
+          <button className="btn ghost" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>{theme === 'dark' ? 'Light' : 'Dark'}</button>
           <button className="btn ghost" onClick={connect} disabled={!!busy}>{account ? short(account) : 'Connect wallet'}</button>
         </div>
       </header>
 
+      {view === 'discover' && (
       <section className="hero">
-        <p className="kicker">Launchpad with a memory · Ammora SDK 0.4.2</p>
+        <p className="kicker">GIWA Sepolia testnet · Ammora SDK 0.4.2</p>
         <h1>Lock the promise before the token exists.</h1>
-        <p className="lede">Most launchpads stop caring at graduation. Aftercurve starts there. The creator locks a Graduation Covenant into an immutable Ammora Config before the token is born: how LP is locked or vested, how the team allocation unlocks, who receives fees. Buyers read that promise on the curve, then watch it execute.</p>
+        <p className="lede">Creators lock LP, team vesting, and fee recipients into an immutable covenant before launch. Buyers read it before they trade.</p>
+        <div className="heroSearch">
+          <input aria-label="Search launches" placeholder="Search token, symbol, creator, or Config" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <button className="btn primary" onClick={() => go('create')}>Create a covenant</button>
+        </div>
+        {featured && (
+          <div className="featured">
+            <div>
+              <p className="kicker">Featured covenant</p>
+              <h2>{featured.symbol || short(featured.token)} <span className="sub">{featured.name || ''} · Config {featured.configId} · {featured.status !== undefined ? STATUS[featured.status] : 'status unread'}</span></h2>
+              {featured.facts?.hasCovenant && <p className="sub">Covenant Score {covenantScore(featured.facts).score}/100 · LP locked {fmt(featured.facts.lpLockedPct)}% · LP vesting {fmt(featured.facts.lpVestingPct)}% · team locked {fmt(featured.facts.lockedPctOfSupply)}%</p>}
+            </div>
+            <button className="btn" onClick={() => selectLaunch(featured)}>Read its covenant</button>
+          </div>
+        )}
         <div className="timeline">
-          {['Write the covenant', 'Launch on the curve', 'Buyers read the promise', 'Final buy closes the curve', 'Migration executes it'].map((s, i) => (
+          {['Write the covenant', 'Read it before trading', 'Watch graduation execute it'].map((s, i) => (
             <div className="tstep" key={s}><b>{i + 1}</b><span>{s}</span></div>
           ))}
         </div>
-        <p className="honest">Honest edges, up front: testnet only. Post-graduation pool state is readable here, but swapping in the graduated pool is not offered because the SDK 0.4.2 catalog refuses the auto-route concentrated factory on chain 91342. The covenant binds what contracts can bind. It cannot promise a price or a creator who stays active.</p>
       </section>
+      )}
 
       {error && <div className="error" role="alert">{error}</div>}
       {busy && <div className="busy">{busy}…</div>}
 
       <main className="grid">
+        {view === 'discover' && (<>
         <section className="card span2" id="discover">
           <h2>Discover launches, read their covenants</h2>
           <p className="sub">Live from LaunchFactory events in 10,000-block chunks, enriched with curve state and the immutable Config behind each launch. No indexer, no sample data. {discovering ? 'Reading chain…' : ''}</p>
           <div className="row">
-            {(['all', 'trading', 'near', 'ready', 'migrated', 'covenant'] as const).map((f) => (
+            {(['all', 'watching', 'trading', 'near', 'ready', 'migrated', 'covenant'] as const).map((f) => (
               <button key={f} className={`btn tiny ${stageFilter === f ? 'primary' : 'ghost'}`} onClick={() => setStageFilter(f)}>{f === 'near' ? 'Near graduation' : f === 'covenant' ? 'With covenant' : f[0].toUpperCase() + f.slice(1)}</button>
             ))}
             <button className="btn tiny ghost" onClick={discover} disabled={discovering}>Refresh from chain</button>
-            <input aria-label="Search launches" placeholder="Search name, symbol, token, creator, Config" value={query} onChange={(e) => setQuery(e.target.value)} style={{ minWidth: 240 }} />
             <label className="sub">Sort <select aria-label="Sort launches" value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}><option value="new">Newest</option><option value="progress">Graduation progress</option><option value="score">Covenant Score</option></select></label>
           </div>
           <div className="launches">
@@ -504,11 +544,23 @@ export default function App() {
                 <div className="row tight">
                   <button className="btn tiny ghost" onClick={() => toggleWatch(l.curve)}>{watch.includes(l.curve) ? 'Watching' : 'Watch'}</button>
                   <button className="btn tiny ghost" onClick={() => copyCovenantLink(l)}>{copiedKey === `link:${l.curve}` ? 'Covenant link copied' : 'Copy Covenant link'}</button>
+                  <button className="btn tiny ghost" onClick={() => { const next = toggleCompare(compare, l.curve); setCompare(next); save('compare', next); }}>{compare.includes(l.curve) ? 'Comparing' : 'Compare'}</button>
                 </div>
               </div>
             ))}
             {!filtered.length && <p className="sub">No launches in this stage in the current window. The public RPC is slow; refresh in a few seconds.</p>}
           </div>
+          {compareLaunches.length > 0 && (
+            <div className="receiptBox">
+              <h3>Compare covenants</h3>
+              <p className="sub">Side by side from the same immutable Config facts. Pick up to two tokens with the Compare button. A higher score is a stronger lock, not a safety claim.</p>
+              <div className="compareWrap"><table className="promiseTable compareTable">
+                <thead><tr><th>Fact</th>{compareLaunches.map((l) => <th key={l.curve}>{l.symbol || short(l.token)} · Config {l.configId}</th>)}</tr></thead>
+                <tbody>{compareRows(compareLaunches).map((r) => <tr key={r.label}><td><b>{r.label}</b></td>{r.values.map((v, i) => <td key={i}>{v}</td>)}</tr>)}</tbody>
+              </table></div>
+              <button className="btn tiny ghost" onClick={() => { setCompare([]); save('compare', []); }}>Clear comparison</button>
+            </div>
+          )}
           {analytics.rows.length > 0 && (
             <div className="receiptBox">
               <h3>Creator analytics in this window</h3>
@@ -519,16 +571,26 @@ export default function App() {
           )}
         </section>
 
+        </>)}
+        {view === 'create' && (
         <section className="card span2" id="studio">
           <h2>Covenant studio</h2>
           <p className="sub">One decision here flows through the token's whole life. The SDK portable builder derives curve reserves, graduation threshold and destination liquidity so they reconcile exactly, then the SDK validator checks the whole Config. Price path is fixed and disclosed: 0.000000001 WETH per token at launch, 0.000000004 at graduation.</p>
+          <div className="wizard" role="tablist" aria-label="Create steps">
+            {[['1', 'Token'], ['2', 'Covenant'], ['3', 'Review and launch']].map(([n, label]) => (
+              <button key={n} role="tab" aria-selected={createStep === Number(n)} className={`navBtn ${createStep === Number(n) ? 'active' : ''}`} onClick={() => setCreateStep(Number(n))}>{n}. {label}</button>
+            ))}
+          </div>
+          {createStep === 2 && (
           <div className="row">
             <button className="btn tiny" onClick={() => applyPreset('balanced')}>Balanced covenant</button>
             <button className="btn tiny" onClick={() => applyPreset('lockedHeavy')}>Locked heavy</button>
             <button className="btn tiny" onClick={() => applyPreset('treasuryFirst')}>Treasury first</button>
-          </div>
+          </div>)}
+          {createStep === 1 && <p className="sub">Step 1 of 3: name the token and choose who receives partner fees. Nothing is locked yet.</p>}
+          {createStep !== 3 && (
           <div className="cols">
-            <div>
+            {createStep === 1 && (<div>
               <label className="field">Token name<input value={tokenName} onChange={(e) => setTokenName(e.target.value)} /></label>
               <label className="field">Symbol<input value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value)} /></label>
               <label className="field">Treasury / partner recipient (partner fees, LP partner share, leftover). Empty by default; connecting a wallet fills your own address.
@@ -543,8 +605,8 @@ export default function App() {
                 <label className="field">Cliff (hours)<input inputMode="decimal" value={cov.vestCliffHours} onChange={(e) => setCovField('vestCliffHours', Number(e.target.value) || 0)} /></label>
               </div>
               <p className="sub">Demo schedules can run in minutes. On mainnet a creator would choose days to months here, and buyers would see exactly that.</p>
-            </div>
-            <div>
+            </div>)}
+            {createStep === 2 && (<div>
               <h3>Where graduated LP goes (%)</h3>
               {([['partnerLocked', 'Treasury, permanent lock'], ['creatorLocked', 'Creator, permanent lock'], ['partnerVesting', 'Treasury, vesting'], ['creatorVesting', 'Creator, vesting'], ['partnerUnlocked', 'Treasury, unlocked']] as const).map(([k, label]) => (
                 <label className="field" key={k}>{label}<input inputMode="decimal" value={cov.lp[k]} onChange={(e) => setLp(k, Number(e.target.value) || 0)} /></label>
@@ -560,8 +622,10 @@ export default function App() {
                 <label className="field">Migration fee (bps)<input inputMode="numeric" value={cov.migrationFeeBps} onChange={(e) => setCovField('migrationFeeBps', Number(e.target.value) || 0)} /></label>
               </div>
               <p className="sub">Compounding fee is fixed at 0 in concentrated graduation. The SDK validator rejects any other value, so Aftercurve shows that instead of promising a compounding loop it cannot execute.</p>
-            </div>
+            </div>)}
           </div>
+          )}
+          {createStep === 3 && (<>
           <div className="receiptBox">
             <h3>Covenant preview, who gets what</h3>
             {preview.ok ? (
@@ -585,9 +649,17 @@ export default function App() {
             <button className="btn ghost" onClick={launchFromConfig} disabled={!!busy}>Launch reusing that Config</button>
             <span className="sub">Same covenant, next token. Readiness and enabled state are checked on chain first.</span>
           </div>
+          </>)}
+          <div className="row wizardNav">
+            <button className="btn ghost" onClick={() => setCreateStep(Math.max(1, createStep - 1))} disabled={createStep === 1}>Back</button>
+            <button className="btn primary" onClick={() => setCreateStep(Math.min(3, createStep + 1))} disabled={createStep === 3}>Continue</button>
+            <span className="sub">Step {createStep} of 3. The covenant becomes immutable only when you launch in step 3.</span>
+          </div>
         </section>
 
-        <section className="card" id="token">
+        )}
+        {view === 'token' && (<>
+        <section className="card span2" id="token">
           <h2>Token room</h2>
           {selected ? (
             <>
@@ -622,6 +694,7 @@ export default function App() {
                   ))}
                 </tbody>
               </table>
+              {creatorRecord && <p className="sub"><b>Creator track record in this discovery window:</b> {creatorRecord.launches} launches · {creatorRecord.migrated} migrated · {creatorRecord.covenant} with covenant · average Covenant Score {creatorRecord.avgScore ?? 'unread'}. Window data only, not a reputation guarantee.</p>}
               <p className="sub">Status changes only when the underlying chain state changes: Config facts, curve status, lock read, fee vault read. Nothing here is a safety claim.</p>
               <div className="row">
                 <button className={`btn ${side === 'buy' ? 'primary' : 'ghost'}`} onClick={() => setSide('buy')}>Buy with WETH</button>
@@ -643,7 +716,7 @@ export default function App() {
           ) : <p className="sub">Launch a token in the studio, or pick a live launch above. The covenant travels with the token into this room.</p>}
         </section>
 
-        <section className="card" id="graduation">
+        <section className="card span2" id="graduation">
           <h2>Graduation cockpit</h2>
           {selected && curveState ? (
             <>
@@ -676,7 +749,9 @@ export default function App() {
           ) : <p className="sub">Pick a launch to see its graduation state.</p>}
         </section>
 
-        <section className="card" id="vesting">
+        </>)}
+        {view === 'unlocks' && (
+        <section className="card span2" id="vesting">
           <h2>Vesting center</h2>
           <p className="sub">Two kinds of lock live here. The covenant escrow is created by the graduation adapter for the creator. A separate team lock is funded from your own token balance. Both are Ammora TokenLock contracts, read and claimed without an indexer.</p>
           {selected && facts && !lockState && (
@@ -733,6 +808,8 @@ export default function App() {
           <button className="btn" onClick={createLock} disabled={!!busy}>Create team lock</button>
         </section>
 
+        )}
+        {view === 'portfolio' && (<>
         <section className="card" id="fees">
           <h2>Fee center</h2>
           <p className="sub">Creator and partner fees accrue in the Ammora FeeVault to different addresses, exactly as the covenant split them. Connect the wallet that earned them to claim. A delegate can trigger a claim but cannot redirect the payout.</p>
@@ -764,10 +841,11 @@ export default function App() {
             <p key={i} className={l.ok ? 'logline' : 'logline bad'}>{l.text}{l.hash && <> · <a href={txUrl(l.hash)} target="_blank" rel="noreferrer">tx {short(l.hash)}</a></>}</p>
           ))}
         </section>
+        </>)}
       </main>
 
       <footer>
-        <p>Aftercurve v0.3.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2, auto-route V4 generation · LaunchFactory <a href={addrUrl(FACTORY)} target="_blank" rel="noreferrer">{short(FACTORY)}</a> · ConfigRegistry <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">{short(REGISTRY)}</a> · TokenLock factory <a href={addrUrl(giwaSepoliaTokenLockDeployment.factory)} target="_blank" rel="noreferrer">{short(giwaSepoliaTokenLockDeployment.factory)}</a></p>
+        <p>Aftercurve v0.4.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2, auto-route V4 generation · LaunchFactory <a href={addrUrl(FACTORY)} target="_blank" rel="noreferrer">{short(FACTORY)}</a> · ConfigRegistry <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">{short(REGISTRY)}</a> · TokenLock factory <a href={addrUrl(giwaSepoliaTokenLockDeployment.factory)} target="_blank" rel="noreferrer">{short(giwaSepoliaTokenLockDeployment.factory)}</a></p>
         <p>Built for mainnet shape, proven on testnet: the same covenant studio becomes the reason a serious creator launches here when Ammora reaches GIWA mainnet. No mainnet date is claimed. Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
       </footer>
     </div>

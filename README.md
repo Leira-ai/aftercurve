@@ -215,3 +215,17 @@ node scripts/e2e.mjs run    # covenant launch, final buy, migrate, vesting, fees
   plus the v0.3.0 public Covenant page, promise status engine, unlock
   board, ICS unlock download and window-labelled creator analytics.
 - `scripts/e2e.mjs`: the burner-wallet end-to-end proof above.
+
+## v0.4.0 interface
+
+The app is split into five views instead of one stacked page: Discover
+(search, featured covenant, filters including Watching, side-by-side
+covenant comparison of up to two tokens), Create (three-step wizard:
+Token, Covenant, Review and launch), Token (covenant page, promise
+status, creator track record in the discovery window, curve trading,
+graduation cockpit), Unlocks (vesting center and unlock board), and
+Portfolio (fee center, balances, receipts). Dark mode follows the
+operating system by default, can be toggled in the header, and the
+choice is stored locally. Comparison and creator track record are built
+only from Config facts and launches already read from chain; neither is
+a safety claim.
