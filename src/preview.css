@@ -285,3 +285,21 @@
   :root[data-style="prisma"] body{background-attachment:scroll}
 }
 @media print{:root[data-style] .stylePicker{display:none!important}}
+
+/* Tahap 4 fixes: picker wraps on mobile, 44px inline links, prisma contrast. */
+:root[data-style] .sub a,:root[data-style] .logline a,:root[data-style] .breadcrumb a{display:inline-flex;align-items:center;min-height:44px;padding:4px 2px}
+:root[data-style="prisma"] a:not(.btn):not(.skipLink){color:#a5b4fc}
+:root[data-style="prisma"][data-theme="light"] a:not(.btn):not(.skipLink){color:#4338ca}
+:root[data-style="prisma"] .stepsCol p{color:#c3cdea}
+:root[data-style="prisma"][data-theme="light"] .stepsCol p{color:#334155}
+@media(max-width:560px){
+  .stylePicker{gap:6px;padding-top:8px;flex-wrap:wrap;overflow-x:visible}
+  .stylePicker .pickerLabel{flex-basis:100%}
+  .stylePicker a{padding:8px 10px;font-size:13px}
+  :root[data-style] .page{padding-bottom:118px}
+}
+
+:root[data-style="prisma"] .crumb,:root[data-style="prisma"] .seal{color:#a5b4fc}
+:root[data-style="prisma"][data-theme="light"] .crumb,:root[data-style="prisma"][data-theme="light"] .seal{color:#4338ca}
+.stylePicker a[aria-current="true"]{color:var(--onTeal)}
+:root[data-style] .stylePicker a[aria-current="true"]{color:var(--onTeal)}

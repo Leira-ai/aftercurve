@@ -163,6 +163,7 @@ export default function App() {
   const [copiedKey, setCopiedKey] = useState('');
   const [toast, setToast] = useState('');
   const [slide, setSlide] = useState(0);
+  const [showAllLaunches, setShowAllLaunches] = useState(false);
   const [detailOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 820);
   const [slideDir, setSlideDir] = useState(1);
     const [scrollPct, setScrollPct] = useState(0);
@@ -266,9 +267,11 @@ export default function App() {
         } catch { /* keep address-only row */ }
       };
       const queue = found.slice(0, 12);
-      for (let i = 0; i < queue.length; i += 4) {
-        await Promise.all(queue.slice(i, i + 4).map(enrichOne));
+      for (let i = 0; i < queue.length; i += 2) {
+        await Promise.all(queue.slice(i, i + 2).map(enrichOne));
         setLaunches([...found]);
+        if (i === 4) save('launches', found);
+        await sleep(350);
       }
       if (found.length) { setLaunches(found); save('launches', found); }
     } catch (e) { fail(e); } finally { setDiscovering(false); }
@@ -599,7 +602,7 @@ export default function App() {
   const demoLaunch: Launch = { token: DEMO.token as Address, curve: DEMO.curve as Address, configId: DEMO.configId, creator: DEMO.creator as Address, block: '', name: DEMO.name, symbol: DEMO.symbol, decimals: 9, status: 3, facts: { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true } };
   const featuredList = (() => {
     const withCov = [...launches].filter((l) => l.facts?.hasCovenant).sort((a, b) => covenantScore(b.facts).score - covenantScore(a.facts).score).slice(0, 5);
-    return withCov.length ? withCov : launches.length ? launches.slice(0, 5) : [demoLaunch];
+    return withCov.length ? withCov : [demoLaunch];
   })();
   const slideIdx = ((slide % featuredList.length) + featuredList.length) % featuredList.length;
   const featured = featuredList[slideIdx];
@@ -735,7 +738,7 @@ export default function App() {
           </div>
           <div className="launches">
             {discovering && !filtered.length && [0,1,2,3].map((i) => <div key={i} className="launch skeleton" aria-hidden="true"><span className="skLine w40" /><span className="skLine w80" /><span className="skLine w60" /></div>)}
-            {filtered.map((l) => (
+            {(showAllLaunches ? filtered : filtered.slice(0, 8)).map((l) => (
               <div key={l.curve} className={`launch reveal ${selected?.curve === l.curve ? 'active' : ''}`}>
                 <button className="launchMain" onClick={() => selectLaunch(l)}>
                   <b>{l.symbol || short(l.token)}</b><span>{l.name || 'Token'} · Config {l.configId}</span>
@@ -753,6 +756,7 @@ export default function App() {
                 </div>
               </div>
             ))}
+            {filtered.length > 8 && <button className="btn ghost" onClick={() => setShowAllLaunches((v) => !v)}>{showAllLaunches ? 'Show fewer launches' : `Show all ${filtered.length} launches`}</button>}
             {!filtered.length && !discovering && <EmptyCurve text="No launches in this stage in the current window. The public RPC is slow; refresh in a few seconds." />}
           </div>
           {compareLaunches.length > 0 && (
@@ -788,7 +792,7 @@ export default function App() {
         </>)}
         {view === 'create' && (
         <section className="card span2 reveal" id="studio">
-          <h2>Covenant studio</h2>
+          <h1 className="pageTitle">Covenant studio</h1>
           <p className="sub">Set the promise once. It locks into the immutable Config at launch. Price path is fixed and disclosed before you sign.</p>
           <div className="wizard" role="tablist" aria-label="Create steps">
             {[['1', 'Token'], ['2', 'Covenant'], ['3', 'Review and launch']].map(([n, label]) => (
@@ -857,11 +861,11 @@ export default function App() {
             ) : <p className="logline bad">Not launchable yet: {preview.error}</p>}
           </div>
           <div className="row">
-            <button className="btn primary" onClick={launchToken} disabled={!!busy}>Lock covenant and launch</button>
+            <button className="btn primary" onClick={launchToken} disabled={!!busy || !account}>{account ? 'Lock covenant and launch' : 'Connect wallet to launch'}</button>
           </div>
           <div className="row">
             <input style={{ maxWidth: 220 }} placeholder="Existing Config ID" value={reuseConfigId} onChange={(e) => setReuseConfigId(e.target.value)} />
-            <button className="btn ghost" onClick={launchFromConfig} disabled={!!busy}>Launch reusing that Config</button>
+            <button className="btn ghost" onClick={launchFromConfig} disabled={!!busy || !account}>Launch reusing that Config</button>
             <span className="sub">Same covenant, next token. Readiness and enabled state are checked on chain first.</span>
           </div>
           </>)}
@@ -876,7 +880,7 @@ export default function App() {
         {view === 'token' && (<>
         <section className="card span2 reveal" id="token">
           <nav className="breadcrumb" aria-label="Breadcrumb"><button className="crumb" onClick={() => go('discover')}>Discover</button><span aria-hidden="true">/</span><span aria-current="page">{displaySymbol || 'Token'} covenant</span></nav>
-          <h2>Token room</h2>
+          <h1 className="pageTitle">Token room</h1>
           {selected ? (
             <>
               <p className="sub"><b>{displaySymbol || 'Token'}</b> {displayName} · Config {selected.configId || 'unread'} · token <a href={addrUrl(selected.token)} target="_blank" rel="noreferrer">{short(selected.token)}</a> · curve <a href={addrUrl(selected.curve)} target="_blank" rel="noreferrer">{short(selected.curve)}</a>{displayCreator ? <> · creator <a href={addrUrl(displayCreator)} target="_blank" rel="noreferrer">{short(displayCreator)}</a></> : ''}{curveState?.status === 3 && curveState.canonicalPool !== ZERO ? <> · pool <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">{short(curveState.canonicalPool)}</a></> : ''}</p>
@@ -887,7 +891,7 @@ export default function App() {
                 <div className="receiptBox tokenSummary">
                   <div className="scoreRow"><ScoreRing score={covenantScore(facts).score} /><div>
                     <p className="logline"><b>Covenant Score {covenantScore(facts).score}/100, {covenantScore(facts).grade}.</b> LP locked {fmt(facts.lpLockedPct)}% · LP vesting {fmt(facts.lpVestingPct)}% · team locked {fmt(facts.lockedPctOfSupply)}%</p>
-                    <p className="logline">Promises: {promises.map((r) => `${r.label} ${r.statusLabel.toLowerCase()}`).join(' · ')}</p>
+                    <p className="logline">Promises: {promises.map((r) => `${r.label} ${r.statusLabel}`).join(' · ')}</p>
                     {covenantScore(facts).flags.length > 0 && <p className="logline bad">Flags: {covenantScore(facts).flags.join('; ')}</p>}
                   </div></div>
                   <div className="row tight">
@@ -939,7 +943,7 @@ export default function App() {
               <div className="row">
                 <button className="btn ghost" onClick={getQuote} disabled={!!busy}>Quote</button>
                 <button className="btn ghost" onClick={wrap} disabled={!!busy}>Wrap ETH</button>
-                <button className="btn primary" onClick={() => trade(false)} disabled={!!busy}>{side === 'buy' ? 'Buy' : 'Sell'}</button>
+                <button className="btn primary" onClick={() => trade(false)} disabled={!!busy || !account}>{account ? (side === 'buy' ? 'Buy' : 'Sell') : 'Connect wallet to trade'}</button>
                 <button className="btn ghost" onClick={() => selected && refreshCurve(selected).catch(fail)} disabled={!!busy}>Refresh state</button>
               </div>
               {quote && <p className="sub">Quote at block {Number(quote.block).toLocaleString('en-US')}: out <b>{quote.side === 'buy' ? formatUnits(quote.amountOut, selected.decimals ?? 9) + ' ' + (selected.symbol || '') : formatEther(quote.amountOut) + ' WETH'}</b> · fee {quote.fee.toString()} raw · fill class <b>{quote.fill.kind}</b> · consumed {quote.fill.consumedAmountIn.toString()} raw · refundable {quote.fill.refundableAmountIn.toString()} raw. Re-planned fresh before signing, 1% slippage floor, exact approval only.</p>}
@@ -984,7 +988,7 @@ export default function App() {
         </>)}
         {view === 'unlocks' && (
         <section className="card span2 reveal" id="vesting">
-          <h2>Vesting center</h2>
+          <h1 className="pageTitle">Vesting center</h1>
           <p className="sub">Covenant escrow and team locks, read and claimed from chain.</p>
           {selected && facts && !lockState && (
             <div className="receiptBox">
@@ -1038,23 +1042,23 @@ export default function App() {
           </div>
           <label className="field">Every (minutes)<input inputMode="numeric" value={newLock.freqMinutes} onChange={(e) => setNewLock({ ...newLock, freqMinutes: e.target.value })} /></label>
           <p className="sub">10% cliff, remainder split evenly. Approval is exact, then the plan is rebuilt at a fresh block before creation.</p>
-          <button className="btn" onClick={createLock} disabled={!!busy}>Create team lock</button>
+          <button className="btn" onClick={createLock} disabled={!!busy || !account}>{account ? 'Create team lock' : 'Connect wallet to create a lock'}</button>
         </section>
 
         )}
         {view === 'portfolio' && (<>
         <section className="card reveal" id="fees">
-          <h2>Fee center</h2>
+          <h1 className="pageTitle">Fee center</h1>
           <p className="sub">Creator and partner fees, split exactly as the covenant says. Connect the earning wallet to claim.</p>
           {claimable ? claimable.map((r: any) => (
             <p key={r.label} className="logline">{r.label} {short(r.addr)} · claimable <b>{formatEther(r.weth)} WETH</b> · <b>{selected ? formatUnits(r.token, selected.decimals ?? 9) : '0'} {selected?.symbol}</b></p>
           )) : <p className="sub">Connect a wallet and pick a launch to read claimable fees for you, the creator and the partner.</p>}
           <div className="row">
-            <button className="btn primary" onClick={() => claimFees('weth')} disabled={!!busy}>Claim my WETH fees</button>
-            <button className="btn ghost" onClick={() => claimFees('token')} disabled={!!busy}>Claim my token fees</button>
+            <button className="btn primary" onClick={() => claimFees('weth')} disabled={!!busy || !account}>Claim my WETH fees</button>
+            <button className="btn ghost" onClick={() => claimFees('token')} disabled={!!busy || !account}>Claim my token fees</button>
           </div>
           <label className="field">Delegate or new creator address<input placeholder="0x…" value={delegate} onChange={(e) => setDelegate(e.target.value)} /></label>
-          <button className="btn" onClick={setFeeDelegate} disabled={!!busy}>Set fee claim delegate</button>
+          <button className="btn" onClick={setFeeDelegate} disabled={!!busy || !account}>Set fee claim delegate</button>
           <p className="sub">Treasury compounding, honestly: claim partner fees to the treasury, then the treasury decides. No automatic loop is promised while graduated pool trading is unsupported in the SDK catalog.</p>
         </section>
 

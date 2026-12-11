@@ -214,7 +214,7 @@ html[data-nav-dir="back"]::view-transition-new(root){animation-name:vtInBack}
 @keyframes vtOutBack{to{opacity:0;transform:translateX(26px)}}
 @keyframes vtInBack{from{opacity:0;transform:translateX(-34px)}}
 .top{view-transition-name:site-header}
-.brand{view-transition-name:site-brand}
+.top .brand{view-transition-name:site-brand}
 .faqCard{padding-bottom:12px}
 .faq{border-top:1px solid var(--line);padding:6px 2px}
 .faq summary{cursor:pointer;font-weight:750;padding:10px 4px;list-style:none;display:flex;justify-content:space-between;gap:14px;align-items:center}
@@ -385,3 +385,16 @@ p,td,th,li,.logline,.sub,.mono{overflow-wrap:break-word}
 .carouselBar.singleFeatured{justify-content:space-between;gap:12px;flex-wrap:wrap}
 footer a{min-height:44px;display:inline-flex;align-items:center;padding:6px 2px}
 .footerGrid p{margin:2px 0}
+
+/* Tahap 4 fixes: page title, carousel one row on mobile, VT name only in header. */
+.pageTitle{font-family:Georgia,"Times New Roman",serif;font-size:30px;line-height:1.15;margin:4px 0 10px;letter-spacing:-.5px;font-weight:600}
+.top .brand{view-transition-name:site-brand}
+footer .brand{view-transition-name:none}
+@media(max-width:560px){
+  .carouselBar{flex-wrap:nowrap;justify-content:space-between;gap:4px}
+  .carouselBar .btn.tiny{padding:10px 10px;white-space:nowrap}
+  .dots{gap:0}
+  .dot{width:36px;height:44px}
+  .heroSearch{margin-left:0;margin-right:0;width:100%}
+  .pageTitle{font-size:26px}
+}
