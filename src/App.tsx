@@ -631,13 +631,13 @@ export default function App() {
       {view === 'discover' && (
       <section className="hero">
         <div className="heroCopy">
-        <p className="kicker">GIWA Sepolia testnet · Ammora SDK 0.4.2</p>
+        <p className="kicker">GIWA Sepolia testnet</p>
         <h1>Lock the promise before the token exists.</h1>
         <p className="lede">Creators lock LP, team vesting, and fee recipients into an immutable covenant before launch. Buyers read it before they trade.</p>
         </div>
         <HeroCurve />
         <div className="heroSearch">
-          <span className="searchWrap"><input id="launchSearch" aria-label="Search launches" placeholder="Search token, symbol, creator, or Config" value={query} onChange={(e) => setQuery(e.target.value)} />{query ? <button className="clearSearch" aria-label="Clear search" onClick={() => setQuery('')}>×</button> : <kbd className="searchKbd" aria-hidden="true">/</kbd>}</span>
+          <span className="searchWrap"><input id="launchSearch" aria-label="Search launches" placeholder="Search token or Config" value={query} onChange={(e) => setQuery(e.target.value)} />{query ? <button className="clearSearch" aria-label="Clear search" onClick={() => setQuery('')}>×</button> : <kbd className="searchKbd" aria-hidden="true">/</kbd>}</span>
           <button className="btn primary" onClick={() => go('create')}>Create a covenant</button>
         </div>
         <div className="carousel reveal" role="region" aria-roledescription="carousel" aria-label="Featured covenants"
@@ -683,7 +683,7 @@ export default function App() {
         {view === 'discover' && (<>
         <section className="card span2 reveal" id="discover">
           <h2>Discover launches, read their covenants</h2>
-          <p className="sub">Live from LaunchFactory events in 10,000-block chunks, enriched with curve state and the immutable Config behind each launch. No indexer, no sample data. {discovering ? 'Reading chain…' : ''}</p>
+          <p className="sub">Live from chain. No indexer, no sample data. {discovering ? 'Reading chain…' : ''}</p>
           <div className="row">
             {(['all', 'watching', 'trading', 'near', 'ready', 'migrated', 'covenant'] as const).map((f) => (
               <button key={f} className={`btn tiny ${stageFilter === f ? 'primary' : 'ghost'}`} onClick={() => setStageFilter(f)}>{f === 'near' ? 'Near graduation' : f === 'covenant' ? 'With covenant' : f[0].toUpperCase() + f.slice(1)}</button>
@@ -747,7 +747,7 @@ export default function App() {
         {view === 'create' && (
         <section className="card span2 reveal" id="studio">
           <h2>Covenant studio</h2>
-          <p className="sub">One decision here flows through the token's whole life. The SDK portable builder derives curve reserves, graduation threshold and destination liquidity so they reconcile exactly, then the SDK validator checks the whole Config. Price path is fixed and disclosed: 0.000000001 WETH per token at launch, 0.000000004 at graduation.</p>
+          <p className="sub">Set the promise once. It locks into the immutable Config at launch. Price path is fixed and disclosed before you sign.</p>
           <div className="wizard" role="tablist" aria-label="Create steps">
             {[['1', 'Token'], ['2', 'Covenant'], ['3', 'Review and launch']].map(([n, label]) => (
               <button key={n} role="tab" aria-selected={createStep === Number(n)} className={`navBtn ${createStep === Number(n) ? 'active' : ''}`} onClick={() => setCreateStep(Number(n))}>{n}. {label}</button>
@@ -838,7 +838,7 @@ export default function App() {
           {selected ? (
             <>
               <p className="sub"><b>{displaySymbol || 'Token'}</b> {displayName} · Config {selected.configId || 'unread'} · token <a href={addrUrl(selected.token)} target="_blank" rel="noreferrer">{short(selected.token)}</a> · curve <a href={addrUrl(selected.curve)} target="_blank" rel="noreferrer">{short(selected.curve)}</a>{displayCreator ? <> · creator <a href={addrUrl(displayCreator)} target="_blank" rel="noreferrer">{short(displayCreator)}</a></> : ''}{curveState?.status === 3 && curveState.canonicalPool !== ZERO ? <> · pool <a href={addrUrl(curveState.canonicalPool)} target="_blank" rel="noreferrer">{short(curveState.canonicalPool)}</a></> : ''}</p>
-              <p className="sub">This is the public Covenant page for this token. The link below opens exactly this token, signed out, with numbers read from chain.</p>
+              <p className="sub">Public covenant page. Every number below is read from chain.</p>
               {curveState && progress && curveState.status !== 3 && <Progress pct={progress.progressBps / 100} label="Graduation progress" />}
               {curveState && <p className="sub">Status <b>{STATUS[curveState.status] ?? curveState.status}</b> · fee {curveState.currentFeeBps / 100}% · quote reserve {formatEther(curveState.quoteReserve)} WETH · threshold {formatEther(curveState.migrationQuoteThreshold)} WETH{progress && curveState.status !== 3 ? ` · graduation ${(progress.progressBps / 100).toFixed(2)}%` : ''}{remaining !== null ? ` · still needs ${formatEther(remaining as bigint)} WETH net` : ''}</p>}
               {facts && (
@@ -928,7 +928,7 @@ export default function App() {
         {view === 'unlocks' && (
         <section className="card span2 reveal" id="vesting">
           <h2>Vesting center</h2>
-          <p className="sub">Two kinds of lock live here. The covenant escrow is created by the graduation adapter for the creator. A separate team lock is funded from your own token balance. Both are Ammora TokenLock contracts, read and claimed without an indexer.</p>
+          <p className="sub">Covenant escrow and team locks, read and claimed from chain.</p>
           {selected && facts && !lockState && (
             <div className="receiptBox">
               <h3>Unlock board, promised side</h3>
@@ -988,7 +988,7 @@ export default function App() {
         {view === 'portfolio' && (<>
         <section className="card reveal" id="fees">
           <h2>Fee center</h2>
-          <p className="sub">Creator and partner fees accrue in the Ammora FeeVault to different addresses, exactly as the covenant split them. Connect the wallet that earned them to claim. A delegate can trigger a claim but cannot redirect the payout.</p>
+          <p className="sub">Creator and partner fees, split exactly as the covenant says. Connect the earning wallet to claim.</p>
           {claimable ? claimable.map((r: any) => (
             <p key={r.label} className="logline">{r.label} {short(r.addr)} · claimable <b>{formatEther(r.weth)} WETH</b> · <b>{selected ? formatUnits(r.token, selected.decimals ?? 9) : '0'} {selected?.symbol}</b></p>
           )) : <p className="sub">Connect a wallet and pick a launch to read claimable fees for you, the creator and the partner.</p>}
@@ -1041,7 +1041,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.6.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
+        <p className="footerMeta">Aftercurve v0.7.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How Covenant Score works</h2>

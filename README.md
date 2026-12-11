@@ -241,7 +241,7 @@ theme microinteractions. Pure CSS and inline SVG, no animation library.
 All motion respects prefers-reduced-motion, and every decoration reads
 in light and dark mode.
 
-## v0.6.0 styling system
+## v0.7.0 styling system
 
 A full website styling inventory (56 categories, from typography and
 tokens to carousel, scroll, page transitions, modal, toast, tooltip,
