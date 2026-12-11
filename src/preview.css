@@ -269,6 +269,9 @@
 
 :root[data-style] .heroArt{overflow:hidden}
 :root[data-style] .heroArt text.artLabel:last-of-type{transform:translateX(-64px)}
+/* Preview fonts run wider; keep the header inside the page at desktop widths. */
+:root[data-style] .top{flex-wrap:wrap}
+@media(max-width:1350px){:root[data-style] .netPill{display:none}}
 @media(max-width:900px){
   .stylePicker{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
   .stylePicker::-webkit-scrollbar{display:none}
