@@ -303,3 +303,22 @@
 :root[data-style="prisma"][data-theme="light"] .crumb,:root[data-style="prisma"][data-theme="light"] .seal{color:#4338ca}
 .stylePicker a[aria-current="true"]{color:var(--onTeal)}
 :root[data-style] .stylePicker a[aria-current="true"]{color:var(--onTeal)}
+
+/* Prisma Malam as main look (Leira chose C, 11 Dec 2026). Contrast measured:
+   white on gradient ends #6d4aff 5,15 and #0e7490 5,36; muted on card 8,84;
+   link #a5b4fc on card 8,90; light muted on surface 5,98; all text pairs AA.
+   Identity without generic mesh: a cut prism facet on the covenant panels,
+   the sealed curve mark, and magenta only on the graduation threshold. */
+:root[data-style="prisma"] .btn.primary{background:linear-gradient(100deg,var(--teal),#0e7490)}
+:root[data-style="prisma"] .featured,:root[data-style="prisma"] .heroArt{position:relative}
+:root[data-style="prisma"] .featured{min-height:198px}
+:root[data-style="prisma"] .featured:after,:root[data-style="prisma"] .heroArt:after{content:"";position:absolute;top:0;right:0;width:74px;height:74px;pointer-events:none;
+  background:linear-gradient(225deg,rgba(103,232,249,.30) 0 34%,rgba(244,114,182,.20) 34% 52%,transparent 52%);
+  clip-path:polygon(100% 0,0 0,100% 100%)}
+:root[data-style="prisma"][data-theme="light"] .featured:after,:root[data-style="prisma"][data-theme="light"] .heroArt:after{
+  background:linear-gradient(225deg,rgba(91,61,240,.20) 0 34%,rgba(190,24,93,.14) 34% 52%,transparent 52%)}
+:root[data-style="prisma"] .curveMark{border-bottom:4px solid transparent;border-image:linear-gradient(90deg,var(--teal),var(--gold)) 1}
+:root[data-style="prisma"] .dot{position:relative}
+:root[data-style="prisma"] .dot:after{content:"";position:absolute;inset:-17px}
+:root[data-style="prisma"] .faq summary{min-height:44px}
+@media(max-width:560px){:root[data-style="prisma"] .featured{min-height:286px}}

@@ -14,7 +14,7 @@ import { creatorAnalytics } from './analytics';
 import { isNonZeroAddress, sanitizeStoredTreasury } from './address';
 import { compareRows, toggleCompare } from './compare';
 import { resolveTheme, type ThemeChoice } from './theme';
-import { PREVIEW_STYLES, parsePreviewStyle, previewDefaultTheme } from './preview';
+import { PREVIEW_STYLES, parsePreviewStyle, previewDefaultTheme, resolveStyle } from './preview';
 
 // viem + Ammora SDK + chain clients: lazy chunk, loaded on first chain use.
 let heavyCache: Promise<any> | null = null;
@@ -133,15 +133,16 @@ function EmptyCurve({ text }: { text: string }) {
 
 export default function App() {
   const [view, setView] = useState<View>(() => fromLink() ? 'token' : 'discover');
-  // Style preview (?style=konsol|lembar|prisma): opt in only, main look untouched.
+  // Prisma Malam is the main look (Leira, 11 Dec 2026). An explicit
+  // ?style=... opens a comparison preview with the picker instead.
   const previewStyle = parsePreviewStyle(window.location.search);
-  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => previewStyle ? previewDefaultTheme(previewStyle) : load('theme', 'system'));
+  const activeStyle = resolveStyle(window.location.search);
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => previewStyle ? previewDefaultTheme(previewStyle) : load('theme', 'dark'));
   const [systemDark, setSystemDark] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const theme = resolveTheme(themeChoice, systemDark);
   useEffect(() => {
-    if (previewStyle) document.documentElement.dataset.style = previewStyle;
-    else delete document.documentElement.dataset.style;
-  }, [previewStyle]);
+    document.documentElement.dataset.style = activeStyle;
+  }, [activeStyle]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -780,7 +781,7 @@ export default function App() {
           )}
         </section>
         <section className="card span2 reveal faqCard">
-          <h2>Questions judges ask</h2>
+          <h2>Before you trade</h2>
           {[['What exactly is locked before launch?', 'LP permanent lock and vesting shares, team vesting escrow, fee recipients and fee rates, all inside the immutable Ammora Config. The token is born pointing at that Config, so the promise cannot be edited afterwards.'],
             ['Is Covenant Score a safety claim?', 'No. It is a transparent reading of on-chain Config facts with published weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. A high score means a stronger lock, not a safe token.'],
             ['What happens at graduation?', 'The final buy is classified before signing, migration executes the covenant, LP is distributed as promised, and the team escrow is created. Aftercurve shows each step from chain state in the graduation cockpit.'],
@@ -1102,7 +1103,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.8.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
+        <p className="footerMeta">Aftercurve v0.9.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How Covenant Score works</h2>

@@ -1,7 +1,7 @@
 // Style preview guards: ?style= opt in, picker only in preview, tokens scoped.
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { parsePreviewStyle, previewDefaultTheme, PREVIEW_STYLES } from '../src/preview.ts';
+import { parsePreviewStyle, previewDefaultTheme, resolveStyle, MAIN_STYLE, PREVIEW_STYLES } from '../src/preview.ts';
 
 assert.equal(parsePreviewStyle('?style=konsol'), 'konsol');
 assert.equal(parsePreviewStyle('?style=lembar'), 'lembar');
@@ -13,6 +13,10 @@ assert.equal(previewDefaultTheme('konsol'), 'dark');
 assert.equal(previewDefaultTheme('lembar'), 'light');
 assert.equal(previewDefaultTheme('prisma'), 'dark');
 assert.equal(PREVIEW_STYLES.length, 3);
+assert.equal(MAIN_STYLE, 'prisma');
+assert.equal(resolveStyle(''), 'prisma');
+assert.equal(resolveStyle('?style=konsol'), 'konsol');
+assert.equal(resolveStyle('?style=utama'), 'prisma');
 
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/preview.css', import.meta.url), 'utf8');
@@ -22,8 +26,10 @@ const check = (name, ok) => { console.log(`${ok ? 'ok' : 'FAIL'} ${name}`); if (
 
 check('preview css imported after main css', main.indexOf("import './style.css'") < main.indexOf("import './preview.css'"));
 check('picker rendered only in preview', app.includes('{previewStyle &&') && app.includes('stylePicker'));
+check('prisma is the default main look', app.includes('resolveStyle(window.location.search)'));
+check('faq speaks to users not judges', app.includes('Before you trade') && !app.includes('Questions judges ask'));
 check('picker links to all three plus main', app.includes('?style=${s.id}') && app.includes('Tampilan utama'));
-check('dataset style set from param', app.includes('document.documentElement.dataset.style'));
+check('dataset style set from resolved style', app.includes('document.documentElement.dataset.style = activeStyle'));
 for (const id of ['konsol', 'lembar', 'prisma']) {
   check(`tokens scoped ${id}`, css.includes(`[data-style="${id}"]`));
   check(`light variant ${id}`, css.includes(`[data-style="${id}"][data-theme="light"]`) || css.includes(`[data-style="${id}"][data-theme="dark"]`));
