@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  erc20Abi, formatEther, formatUnits, isAddress, parseEther, parseUnits,
-  encodeFunctionData, decodeEventLog, type Address, type Hex,
-} from 'viem';
-import {
-  ARLClient, AmmoraTokenLockClient, AmmoraV4LaunchCurveClient,
-  ammoraLaunchFactoryV4Abi, buildCreateAmmoraV4Launch,
-  buildRegisterConfigAndCreateAmmoraV4Launch, classifyAmmoraV4ExactInputFill,
-  feeVaultAbi, getAmmoraV4ConfigAtBlock, giwaSepoliaTokenLockDeployment,
-} from '@ammora-protocol/sdk';
-import {
-  FACTORY, FEE_POLICY, REGISTRY, WETH, ZERO,
-  addrUrl, connectWallet, publicClient, short, simulateAndSend, sleep, txUrl,
-} from './chain';
-import { PRESETS, buildCovenant, covenantFacts, type CovenantInput } from './covenant';
+  FACTORY, FEE_POLICY, LOCK_FACTORY, REGISTRY, WETH, ZERO,
+  addrUrl, isAddress, short, sleep, txUrl, type Address, type Hex,
+} from './constants';
+import { formatEther, formatUnits } from './format';
+import { PRESETS, covenantFacts, type CovenantInput } from './covenantFacts';
 import { covenantScore, covenantSummary } from './score';
 import { promiseStatuses } from './status';
 import { buildUnlockIcs, unlockBoard, unlockReminderText } from './unlock';
@@ -23,6 +14,10 @@ import { creatorAnalytics } from './analytics';
 import { isNonZeroAddress, sanitizeStoredTreasury } from './address';
 import { compareRows, toggleCompare } from './compare';
 import { resolveTheme, type ThemeChoice } from './theme';
+
+// viem + Ammora SDK + chain clients: lazy chunk, loaded on first chain use.
+let heavyCache: Promise<any> | null = null;
+const heavy = () => (heavyCache ??= import('./heavy'));
 
 type Launch = { token: Address; curve: Address; configId: string; creator: Address; block: string; name?: string; symbol?: string; decimals?: number; status?: number; progressBps?: number; facts?: any; quoteReserve?: string; threshold?: string };
 type LogLine = { text: string; hash?: string; ok?: boolean };
@@ -161,6 +156,7 @@ export default function App() {
   const [copiedKey, setCopiedKey] = useState('');
   const [toast, setToast] = useState('');
   const [slide, setSlide] = useState(0);
+  const [detailOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 820);
   const [slideDir, setSlideDir] = useState(1);
     const [scrollPct, setScrollPct] = useState(0);
   const [showTop, setShowTop] = useState(false);
@@ -215,14 +211,22 @@ export default function App() {
   const run = async (label: string, fn: () => Promise<void>) => { setBusy(label); setError(''); try { await fn(); } catch (e) { fail(e); } finally { setBusy(''); } };
   const needWallet = () => { if (!account || !walletRef.current) throw new Error('Connect your wallet first.'); };
 
-  const preview = useMemo(() => {
-    try {
-      const t = isNonZeroAddress(treasury) ? (treasury.trim() as Address) : ZERO;
-      return { ok: true as const, built: buildCovenant({ ...cov, treasury: t }) };
-    } catch (e: any) { return { ok: false as const, error: e?.message || String(e) }; }
-  }, [cov, treasury, account]);
+  const [preview, setPreview] = useState<{ ok: true; built: any } | { ok: false; error: string }>({ ok: false, error: 'Loading covenant builder…' });
+  useEffect(() => {
+    if (view !== 'create') return;
+    let live = true;
+    import('./covenant').then(({ buildCovenant }) => {
+      if (!live) return;
+      try {
+        const t = isNonZeroAddress(treasury) ? (treasury.trim() as Address) : ZERO;
+        setPreview({ ok: true, built: buildCovenant({ ...cov, treasury: t }) });
+      } catch (e: any) { setPreview({ ok: false, error: e?.message || String(e) }); }
+    }).catch((e: any) => { if (live) setPreview({ ok: false, error: e?.message || String(e) }); });
+    return () => { live = false; };
+  }, [cov, treasury, account, view]);
 
   const discover = useCallback(async () => {
+    const { publicClient, ammoraLaunchFactoryV4Abi, AmmoraV4LaunchCurveClient, erc20Abi, getAmmoraV4ConfigAtBlock } = await heavy();
     setDiscovering(true);
     try {
       const head = await publicClient.getBlockNumber();
@@ -283,6 +287,7 @@ export default function App() {
   };
 
   const refreshCurve = useCallback(async (l: Launch) => {
+    const { publicClient, AmmoraV4LaunchCurveClient, ARLClient, erc20Abi, feeVaultAbi, getAmmoraV4ConfigAtBlock } = await heavy();
     const head = await publicClient.getBlockNumber();
     setBlock(head.toString());
     const curve = new AmmoraV4LaunchCurveClient(publicClient as any, l.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
@@ -327,6 +332,7 @@ export default function App() {
   useEffect(() => { if (selected) refreshCurve(selected).catch(fail); setQuote(null); }, [selected, account]); // eslint-disable-line
 
   const connect = () => run('Connecting wallet', async () => {
+    const { connectWallet } = await heavy();
     const { account: a, wallet } = await connectWallet();
     walletRef.current = wallet; setAccount(a);
     if (!isNonZeroAddress(treasury)) { setTreasury(a); save('treasury', a); say('Treasury set to your connected wallet. Change it in the studio if fees should go elsewhere.'); }
@@ -338,6 +344,7 @@ export default function App() {
   const applyPreset = (name: string) => { const next = { ...cov, ...PRESETS[name], lp: { ...cov.lp, ...(PRESETS[name].lp || {}) } } as CovenantInput; setCov(next); save('cov', next); say(`Preset applied: ${name}. Nothing is locked until you launch.`); };
 
   const launchToken = () => run('Locking covenant and launching token', async () => {
+    const { buildRegisterConfigAndCreateAmmoraV4Launch, ammoraLaunchFactoryV4Abi, decodeEventLog, simulateAndSend } = await heavy();
     needWallet();
     if (!tokenName.trim() || !tokenSymbol.trim()) throw new Error('Give the token a name and symbol.');
     if (!isNonZeroAddress(treasury)) throw new Error('Set a non-zero treasury / partner recipient address first. That address receives partner fees, the LP partner share and leftover, immutably. The zero address and the demo treasury are never used.');
@@ -361,6 +368,7 @@ export default function App() {
   });
 
   const launchFromConfig = () => run('Launching from existing Config', async () => {
+    const { publicClient, getAmmoraV4ConfigAtBlock, buildCreateAmmoraV4Launch, simulateAndSend } = await heavy();
     needWallet();
     if (!/^\d+$/.test(reuseConfigId) || reuseConfigId === '6') throw new Error('Enter an existing Config ID. Config 6 is quarantined by the official guide and is never used here.');
     const head = await publicClient.getBlockNumber();
@@ -372,21 +380,24 @@ export default function App() {
     discover();
   });
 
-  const curveClient = () => {
+  const curveClient = async () => {
     if (!selected) throw new Error('Pick a launch first.');
+    const { publicClient, AmmoraV4LaunchCurveClient } = await heavy();
     return new AmmoraV4LaunchCurveClient(publicClient as any, selected.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
   };
   const getQuote = () => run('Quoting at a fresh block', async () => {
+    const { publicClient, parseEther, parseUnits, classifyAmmoraV4ExactInputFill } = await heavy();
     if (!selected) throw new Error('Pick a launch first.');
     const head = await publicClient.getBlockNumber();
     const amountIn = side === 'buy' ? parseEther(amount || '0') : parseUnits(amount || '0', selected.decimals ?? 9);
     if (amountIn <= 0n) throw new Error('Enter an amount above zero.');
-    const q = await curveClient().quoteExactInputAtBlock(amountIn, side === 'sell', head);
+    const q = await (await curveClient()).quoteExactInputAtBlock(amountIn, side === 'sell', head);
     const fill = classifyAmmoraV4ExactInputFill(q, side === 'sell');
     setQuote({ ...q, fill, amountIn, side, block: head.toString() });
     setBlock(head.toString());
   });
   const approveExact = async (req: any) => {
+    const { publicClient, erc20Abi, encodeFunctionData, simulateAndSend } = await heavy();
     const allowance = await publicClient.readContract({ address: req.token, abi: erc20Abi, functionName: 'allowance', args: [account as Address, req.spender] });
     if (allowance < req.amount) {
       say(`Approving exactly ${req.amount.toString()} raw units to ${short(req.spender)}`);
@@ -396,9 +407,10 @@ export default function App() {
     }
   };
   const trade = (finalFill = false) => run(finalFill ? 'Final buy, closing the curve' : side === 'buy' ? 'Buying on the curve' : 'Selling on the curve', async () => {
+    const { publicClient, parseEther, parseUnits, classifyAmmoraV4ExactInputFill, simulateAndSend } = await heavy();
     needWallet();
     if (!selected) throw new Error('Pick a launch first.');
-    const curve = curveClient();
+    const curve = await curveClient();
     const amountIn = finalFill ? parseEther(amount || '0') : side === 'buy' ? parseEther(amount || '0') : parseUnits(amount || '0', selected.decimals ?? 9);
     if (amountIn <= 0n) throw new Error('Enter an amount above zero.');
     const head = await publicClient.getBlockNumber();
@@ -417,6 +429,7 @@ export default function App() {
     await refreshCurve(selected);
   });
   const wrap = () => run('Wrapping ETH to WETH', async () => {
+    const { parseEther, encodeFunctionData, simulateAndSend } = await heavy();
     needWallet();
     const value = parseEther(amount || '0');
     if (value <= 0n) throw new Error('Enter the ETH amount to wrap in the amount box.');
@@ -426,10 +439,11 @@ export default function App() {
     if (selected) await refreshCurve(selected);
   });
   const migrate = () => run('Migrating to the graduated pool', async () => {
+    const { publicClient, simulateAndSend } = await heavy();
     needWallet();
     if (!selected) throw new Error('Pick a launch first.');
     const head = await publicClient.getBlockNumber();
-    const plan = await curveClient().planMigrateAtBlock(head);
+    const plan = await (await curveClient()).planMigrateAtBlock(head);
     say('Migration plan revalidated at a fresh block. This executes the covenant: LP distribution and creator vesting escrow are created by the adapter.');
     const { hash, receipt } = await simulateAndSend(walletRef.current, account as Address, plan.transaction);
     say(`Migrated. Canonical pool is now live and the covenant receipts are in this transaction.`, hash);
@@ -437,8 +451,9 @@ export default function App() {
     await refreshCurve(selected);
   });
   const curveAction = (kind: 'leftover' | 'surplus' | 'transfer') => run('Curve action', async () => {
+    const { simulateAndSend } = await heavy();
     needWallet();
-    const curve = curveClient();
+    const curve = await curveClient();
     let plan: any;
     if (kind === 'leftover') plan = await curve.planWithdrawLeftover(account as Address);
     else if (kind === 'surplus') plan = await curve.planClaimSurplus(account as Address);
@@ -451,6 +466,7 @@ export default function App() {
     if (selected) await refreshCurve(selected);
   });
   const claimFees = (asset: 'weth' | 'token') => run('Claiming trading fees', async () => {
+    const { encodeFunctionData, feeVaultAbi, simulateAndSend } = await heavy();
     needWallet();
     if (!selected || !curveState) throw new Error('Pick a launch and load its curve first.');
     const feeToken = asset === 'weth' ? WETH : selected.token;
@@ -463,6 +479,7 @@ export default function App() {
     await refreshCurve(selected);
   });
   const setFeeDelegate = () => run('Setting fee claim delegate', async () => {
+    const { encodeFunctionData, feeVaultAbi, simulateAndSend } = await heavy();
     needWallet();
     if (!curveState) throw new Error('Load a launch first.');
     if (!isNonZeroAddress(delegate)) throw new Error('Enter a non-zero delegate address. The zero address cannot be a fee claim delegate.');
@@ -472,6 +489,7 @@ export default function App() {
   });
 
   const readLock = (addr: string) => run('Reading token lock', async () => {
+    const { publicClient, AmmoraTokenLockClient, giwaSepoliaTokenLockDeployment } = await heavy();
     if (!isAddress(addr)) throw new Error('Enter a TokenLock address.');
     const head = await publicClient.getBlockNumber();
     const st: any = await new AmmoraTokenLockClient(publicClient as any, giwaSepoliaTokenLockDeployment).readAtBlock(addr as Address, head);
@@ -480,6 +498,7 @@ export default function App() {
     say(`Lock ${short(addr)} read at block ${head.toString()}: claimable ${st.claimable.toString()} raw, claimed ${st.totalClaimed.toString()} of ${st.totalAmount.toString()}.`);
   });
   const claimLock = () => run('Claiming vesting', async () => {
+    const { publicClient, AmmoraTokenLockClient, giwaSepoliaTokenLockDeployment, simulateAndSend } = await heavy();
     needWallet();
     if (!lockState) throw new Error('Read a lock first.');
     const head = await publicClient.getBlockNumber();
@@ -489,6 +508,7 @@ export default function App() {
     await readLock(lockState.address);
   });
   const createLock = () => run('Creating separate team lock', async () => {
+    const { publicClient, parseUnits, AmmoraTokenLockClient, giwaSepoliaTokenLockDeployment, simulateAndSend } = await heavy();
     needWallet();
     if (!selected) throw new Error('Pick a launch first. The lock holds that token.');
     if (!isNonZeroAddress(newLock.recipient)) throw new Error('Enter a non-zero vesting recipient. Locked tokens cannot vest to the zero address.');
@@ -647,7 +667,7 @@ export default function App() {
           tabIndex={0}>
           <div className="featured" key={featured.curve + slideIdx} data-dir={slideDir}>
             <div>
-              <p className="kicker">Featured covenant {featuredList.length > 1 ? `${slideIdx + 1} of ${featuredList.length}` : ''}</p>
+              <p className="kicker">{featuredList.length > 1 ? `Featured covenant ${slideIdx + 1} of ${featuredList.length}` : 'Featured covenant · the only one right now'}</p>
               <h2>{featured.symbol || short(featured.token)} <span className="sub">{featured.name || ''} · Config {featured.configId} · {featured.status !== undefined ? STATUS[featured.status] : 'status unread'}</span></h2>
               {featured.facts?.hasCovenant && <p className="sub">Covenant Score {covenantScore(featured.facts).score}/100 · LP locked {fmt(featured.facts.lpLockedPct)}% · LP vesting {fmt(featured.facts.lpVestingPct)}% · team locked {fmt(featured.facts.lockedPctOfSupply)}%</p>}
               {featured.progressBps !== undefined && featured.status !== 3 && <Progress pct={featured.progressBps / 100} label="Featured graduation progress" />}
@@ -658,6 +678,12 @@ export default function App() {
               <button className="btn tiny ghost" onClick={() => scoreDialogRef.current?.showModal()}>How the score works</button>
             </div>
           </div>
+          {featuredList.length === 1 && (
+            <div className="carouselBar singleFeatured">
+              <span className="sub">Only one covenant qualifies as featured in the current window, so there is nothing to slide between yet. Carousel controls appear here as soon as a second covenant qualifies.</span>
+              <button className="btn tiny ghost" onClick={discover} disabled={discovering}>{discovering ? 'Reading chain…' : 'Refresh from chain'}</button>
+            </div>
+          )}
           {featuredList.length > 1 && (
             <div className="carouselBar">
               <button className="btn tiny ghost" aria-label="Previous featured covenant" onClick={() => moveSlide(-1)}>← Prev</button>
@@ -842,20 +868,32 @@ export default function App() {
               {curveState && progress && curveState.status !== 3 && <Progress pct={progress.progressBps / 100} label="Graduation progress" />}
               {curveState && <p className="sub">Status <b>{STATUS[curveState.status] ?? curveState.status}</b> · fee {curveState.currentFeeBps / 100}% · quote reserve {formatEther(curveState.quoteReserve)} WETH · threshold {formatEther(curveState.migrationQuoteThreshold)} WETH{progress && curveState.status !== 3 ? ` · graduation ${(progress.progressBps / 100).toFixed(2)}%` : ''}{remaining !== null ? ` · still needs ${formatEther(remaining as bigint)} WETH net` : ''}</p>}
               {facts && (
-                <div className="receiptBox">
-                  <h3>The promise, read from Config {selected.configId}</h3>
-                  <p className="logline">LP permanent lock {fmt(facts.lpLockedPct)}% · LP vesting {fmt(facts.lpVestingPct)}% · LP unlocked {fmt(facts.lpUnlockedPct)}%</p>
-                  <p className="logline">Team vesting escrow {fmt(Number(formatUnits(BigInt(String(facts.lockedTotal)), selected.decimals ?? 9)))} tokens ({fmt(facts.lockedPctOfSupply)}% of supply), created at graduation</p>
-                  <p className="logline">Creator fee share {fmt(facts.creatorSharePct)}% of non-protocol · trading fee {facts.cliffFeeBps} bps · migration fee {facts.migrationFeeBps} bps</p>
-                  <p className="logline">Partner recipient <a href={addrUrl(facts.partnerRecipient)} target="_blank" rel="noreferrer">{short(facts.partnerRecipient)}</a> · LP partner <a href={addrUrl(facts.lpPartner)} target="_blank" rel="noreferrer">{short(facts.lpPartner)}</a> · <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">Config registry</a></p>
-                  <div className="scoreRow"><ScoreRing score={covenantScore(facts).score} /><p className="logline"><b>Covenant Score, {covenantScore(facts).grade}.</b> Transparent weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. On-chain facts only, not a safety claim.</p></div>
-                  {covenantScore(facts).flags.length > 0 && <p className="logline bad">Flags: {covenantScore(facts).flags.join('; ')}</p>}
+                <div className="receiptBox tokenSummary">
+                  <div className="scoreRow"><ScoreRing score={covenantScore(facts).score} /><div>
+                    <p className="logline"><b>Covenant Score {covenantScore(facts).score}/100, {covenantScore(facts).grade}.</b> LP locked {fmt(facts.lpLockedPct)}% · LP vesting {fmt(facts.lpVestingPct)}% · team locked {fmt(facts.lockedPctOfSupply)}%</p>
+                    <p className="logline">Promises: {promises.map((r) => `${r.label} ${r.statusLabel.toLowerCase()}`).join(' · ')}</p>
+                    {covenantScore(facts).flags.length > 0 && <p className="logline bad">Flags: {covenantScore(facts).flags.join('; ')}</p>}
+                  </div></div>
                   <div className="row tight">
-                    <button className="btn tiny ghost" onClick={async () => { if (await copyText(covenantSummary(displayName, displaySymbol, selected.configId, facts))) { setCopiedKey('card'); showToast('Covenant card copied.'); } }}>{copiedKey === 'card' ? 'Covenant card copied' : 'Copy covenant card'}</button>
                     <button className="btn tiny ghost" onClick={() => copyCovenantLink(selected)}>{copiedKey === `link:${selected.curve}` ? 'Covenant link copied' : 'Copy Covenant link'}</button>
+                    <button className="btn tiny ghost" onClick={async () => { if (await copyText(covenantSummary(displayName, displaySymbol, selected.configId, facts))) { setCopiedKey('card'); showToast('Covenant card copied.'); } }}>{copiedKey === 'card' ? 'Covenant card copied' : 'Copy covenant card'}</button>
                   </div>
                 </div>
               )}
+              {facts && (
+                <details className="detailBox" open={detailOpen}>
+                  <summary className="detailToggle">The promise in detail, read from Config {selected.configId}</summary>
+                <div className="receiptBox">
+                  <p className="logline">LP permanent lock {fmt(facts.lpLockedPct)}% · LP vesting {fmt(facts.lpVestingPct)}% · LP unlocked {fmt(facts.lpUnlockedPct)}%</p>
+                  <p className="logline">Team vesting escrow {fmt(Number(formatUnits(BigInt(String(facts.lockedTotal ?? 0)), selected.decimals ?? 9)))} tokens ({fmt(facts.lockedPctOfSupply)}% of supply), created at graduation</p>
+                  <p className="logline">Creator fee share {fmt(facts.creatorSharePct)}% of non-protocol · trading fee {facts.cliffFeeBps} bps · migration fee {facts.migrationFeeBps} bps</p>
+                  <p className="logline">Partner recipient <a href={addrUrl(facts.partnerRecipient)} target="_blank" rel="noreferrer">{short(facts.partnerRecipient)}</a> · LP partner <a href={addrUrl(facts.lpPartner)} target="_blank" rel="noreferrer">{short(facts.lpPartner)}</a> · <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">Config registry</a></p>
+                  <p className="logline">Score weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. On-chain facts only, not a safety claim.</p>
+                </div>
+                </details>
+              )}
+              <details className="detailBox" open={detailOpen}>
+                <summary className="detailToggle">Promise status and evidence ({promises.filter((r) => r.status === 'fulfilled' || r.status === 'unlocked').length} of {promises.length} settled)</summary>
               <h3>Promise status, from chain state only</h3>
               <table className="promiseTable">
                 <thead><tr><th>Promise</th><th>Status</th><th>Evidence</th></tr></thead>
@@ -871,6 +909,8 @@ export default function App() {
               </table>
               {creatorRecord && <p className="sub"><b>Creator track record in this discovery window:</b> {creatorRecord.launches} launches · {creatorRecord.migrated} migrated · {creatorRecord.covenant} with covenant · average Covenant Score {creatorRecord.avgScore ?? 'unread'}. Window data only, not a reputation guarantee.</p>}
               <p className="sub">Status changes only when the underlying chain state changes: Config facts, curve status, lock read, fee vault read. Nothing here is a safety claim.</p>
+              </details>
+              <h3>Trade on the curve</h3>
               <div className="row">
                 <button className={`btn ${side === 'buy' ? 'primary' : 'ghost'}`} onClick={() => setSide('buy')}>Buy with WETH</button>
                 <button className={`btn ${side === 'sell' ? 'primary' : 'ghost'}`} onClick={() => setSide('sell')}>Sell token</button>
@@ -894,7 +934,8 @@ export default function App() {
         <section className="card span2 reveal" id="graduation">
           <h2>Graduation cockpit</h2>
           {selected && curveState ? (
-            <>
+            <details className="detailBox" open={detailOpen}>
+              <summary className="detailToggle">Graduation steps and actions · now: {STATUS[curveState.status] ?? curveState.status}</summary>
               <div className="stepsCol">
                 <p className={curveState.status >= 1 ? 'done' : ''}>1 · Trading on curve {curveState.status === 1 ? `(${(progress?.progressBps ?? 0) / 100}% to threshold)` : ''}</p>
                 <p className={curveState.status >= 2 ? 'done' : ''}>2 · Ready to migrate {curveState.status === 2 ? '(final buy landed)' : ''}</p>
@@ -920,7 +961,7 @@ export default function App() {
                 <button className="btn tiny" onClick={() => curveAction('surplus')} disabled={!!busy}>Claim surplus</button>
                 <button className="btn tiny ghost" onClick={() => curveAction('transfer')} disabled={!!busy}>Transfer creator to delegate box</button>
               </div>
-            </>
+            </details>
           ) : <EmptyCurve text="Pick a launch in Discover to see its graduation state." />}
         </section>
 
@@ -932,7 +973,7 @@ export default function App() {
           {selected && facts && !lockState && (
             <div className="receiptBox">
               <h3>Unlock board, promised side</h3>
-              <p className="logline">Team escrow promised in Config {selected.configId}: {fmt(Number(formatUnits(BigInt(String(facts.lockedTotal)), displayDecimals)))} {displaySymbol} ({fmt(facts.lockedPctOfSupply)}% of supply), created at graduation.</p>
+              <p className="logline">Team escrow promised in Config {selected.configId}: {fmt(Number(formatUnits(BigInt(String(facts.lockedTotal ?? 0)), displayDecimals)))} {displaySymbol} ({fmt(facts.lockedPctOfSupply)}% of supply), created at graduation.</p>
               <p className="logline">LP vesting promised: {fmt(facts.lpVestingPct)}% of graduated LP. Read the token lock below for claimed, claimable, cliff and the next unlock from chain.</p>
             </div>
           )}
@@ -1034,14 +1075,14 @@ export default function App() {
             <h3>Contracts</h3>
             <p>LaunchFactory <a href={addrUrl(FACTORY)} target="_blank" rel="noreferrer">{short(FACTORY)}</a></p>
             <p>ConfigRegistry <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">{short(REGISTRY)}</a></p>
-            <p>TokenLock factory <a href={addrUrl(giwaSepoliaTokenLockDeployment.factory)} target="_blank" rel="noreferrer">{short(giwaSepoliaTokenLockDeployment.factory)}</a></p>
+            <p>TokenLock factory <a href={addrUrl(LOCK_FACTORY)} target="_blank" rel="noreferrer">{short(LOCK_FACTORY)}</a></p>
           </div>
           <div>
             <h3>Honesty</h3>
             <p>Every transaction is simulated before your wallet signs, approvals are exact, and graduated pool swapping is not offered while the SDK catalog refuses that factory.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.7.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
+        <p className="footerMeta">Aftercurve v0.8.0 · GIWA Sepolia testnet (chain 91342) · Ammora SDK 0.4.2 · Covenant Score is a reading of on-chain facts, not a safety claim.</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How Covenant Score works</h2>

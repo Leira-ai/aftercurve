@@ -255,3 +255,22 @@ LP sliders in the covenant studio, breadcrumb, skip link, search clear
 and slash shortcut, richer footer, favicon, web manifest, OG image,
 styled 404, and print styles. Pure CSS and inline SVG, no animation
 library. All motion respects prefers-reduced-motion.
+
+## v0.8.0 progressive disclosure and code splitting
+
+The Token page opens as a summary: Covenant Score ring, grade, lock
+shares, one-line promise statuses, and copy actions at the top, with the
+trade controls kept visible as the primary action. Covenant detail, the
+promise evidence table, and the graduation cockpit open in accordion
+sections (52px touch targets, open by default on wide screens). When a
+single covenant qualifies as featured, the carousel says so and explains
+that controls appear with a second qualifying covenant instead of hiding
+them silently. Labels moved from 12px to 13px or larger and every footer
+link has a 44px touch target. JavaScript is split: the entry chunk plus
+React total about 304 kB (was a single 997 kB bundle), while viem, the
+Ammora SDK, and the covenant builder load lazily on first chain use or
+when the Create studio opens. Deployment constants in the entry chunk are
+verified against the SDK catalog by scripts/test-constants.mjs, which
+also checks the pure unit formatters against viem. A supply-chain audit
+(Trail of Bits supply-chain-risk-auditor) found no known advisory in the
+9 direct or 125 transitive locked packages.
