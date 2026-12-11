@@ -16,6 +16,7 @@ import { resolveTheme, type ThemeChoice } from './theme';
 import { PREVIEW_STYLES, parsePreviewStyle, previewDefaultTheme, resolveStyle } from './preview';
 import { AllocBar, CovenantCurveChart, Progress, ScoreRing } from './chart';
 import { ThemeIcon } from './icons';
+import { SCORE_LABEL, STATUS, bpsPct, fmt, fmtDate, humanEth, humanStr, humanUnits, load, reducedMotion, save, withRetry } from './ui-util';
 
 // viem + Ammora SDK + chain clients: lazy chunk, loaded on first chain use.
 let heavyCache: Promise<any> | null = null;
@@ -27,34 +28,6 @@ type LogLine = { text: string; hash?: string; ok?: boolean; at?: number };
 // Filled from the verified testnet run in scripts/proof.json. Empty until then.
 const DEMO = { token: '0xdFD5CD0ED1C30FD81768863de2dDeB1CccD63AEc', curve: '0x7dDDFD949Bf97DE4f06d92ac363e99b1Fe188e35', configId: '186', creator: '0x1346479278d70C4FBaC34814Aa1011811A5Cd735', treasury: '0x1Db6CbD44eb1b5fC429df122Fd2f7bD40BA283b7', lock: '0x4f61B4c08caf37B69B11db9522Afca632823f09d', symbol: 'ACURVE', name: 'Aftercurve' };
 
-function load<T>(k: string, d: T): T { try { const v = localStorage.getItem('aftercurve:' + k); return v ? JSON.parse(v) : d; } catch { return d; } }
-function save(k: string, v: unknown) { try { localStorage.setItem('aftercurve:' + k, JSON.stringify(v)); } catch { /* cache only */ } }
-const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
-// One retry with backoff, so a single RPC hiccup does not mark a read failed.
-async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  try { return await fn(); } catch { await sleep(700); return fn(); }
-}
-const STATUS = ['Not started yet', 'Selling on launch curve', 'Ready to open pool', 'Pool open'];
-const SCORE_LABEL = 'Score is out of 100. Higher means more is locked. It is not a safety guarantee.';
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-/* Human numbers first; raw units live in detail disclosures only. */
-function humanUnits(v: bigint, decimals: number): string {
-  const raw = formatUnits(v, decimals);
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return raw;
-  if (n !== 0 && Math.abs(n) < 0.000001) return '<0.000001';
-  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1000 ? 2 : 6 });
-}
-const humanEth = (v: bigint) => humanUnits(v, 18);
-function humanStr(raw: string): string {
-  if (!raw) return '0';
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return raw;
-  if (n !== 0 && Math.abs(n) < 0.000001) return '<0.000001';
-  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1000 ? 2 : 6 });
-}
-const bpsPct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
-const fmtDate = (sec: number) => new Date(sec * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 const launchTitle = (l: Launch) => l.symbol || (l.readState === 'failed' ? 'Token name could not be read' : 'Token name still reading');
 const covenantUrlFor = (l: { token: string; curve: string; configId: string }) =>
   buildCovenantUrl(window.location.origin + window.location.pathname, l);
@@ -295,12 +268,19 @@ export default function App() {
         else { l.readState = 'failed'; if (!l.facts) l.factsState = 'failed'; }
       };
       const runQueue = async (queue: Launch[]) => {
-        for (let i = 0; i < queue.length; i += 6) {
-          await Promise.all(queue.slice(i, i + 6).map(enrichOne));
+        // Concurrency 2 measured: 7 of 24 fully read in 9,8 s, versus
+        // 0 of 24 at concurrency 6. The public RPC rejects big batches.
+        for (let i = 0; i < queue.length; i += 2) {
+          await Promise.all(queue.slice(i, i + 2).map(enrichOne));
           setLaunches([...found]);
         }
       };
-      await runQueue(found);
+      // Visible first: the eight cards on screen enrich before the rest,
+      // and the immutable-facts cache is saved after each stage so a
+      // slow RPC never loses reads that already landed.
+      await runQueue(found.slice(0, 8));
+      if (found.length) save('launches', found);
+      await runQueue(found.slice(8));
       const retry = found.filter((l) => l.readState === 'failed');
       if (retry.length) { await sleep(600); await runQueue(retry); }
       if (found.length) { setLaunches([...found]); save('launches', found); }
@@ -1336,7 +1316,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, and approvals are for the exact amount only.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.13.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
+        <p className="footerMeta">Aftercurve v0.14.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How the score works</h2>

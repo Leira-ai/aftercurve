@@ -611,3 +611,44 @@ html,body{overflow-x:clip}
 .chartTable table{border-collapse:collapse;width:100%}
 .chartTable th,.chartTable td{padding:7px 10px;text-align:left;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
 .chartTable thead th{color:var(--muted);border-top:none}
+
+/* v0.14 Lucide theme icon, allocation donut, milestone rail */
+.themeToggle{border-radius:50%}
+.themeIcon{width:24px;height:24px;aspect-ratio:1/1;flex:none;display:block}
+.themeToggle:hover .themeIcon{transform:none}
+.allocDonutWrap{display:flex;gap:18px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.allocDonut{width:118px;height:118px;aspect-ratio:1/1;flex:none;transform:rotate(-90deg)}
+.allocDonut .donutTrack{fill:none;stroke:var(--line);stroke-width:13}
+.allocDonut .donutArc{fill:none;stroke-width:13;stroke-linecap:butt}
+.allocDonut .donutArc.locked{stroke:var(--teal)}
+.allocDonut .donutArc.vesting{stroke:color-mix(in srgb,var(--teal) 42%,var(--card))}
+.allocDonut .donutArc.open{stroke:var(--amber)}
+.allocDonut text{transform:rotate(90deg);transform-origin:42px 42px}
+.donutCenter{fill:var(--ink);font-size:17px;font-weight:850}
+.donutCenterSub{fill:var(--muted);font-size:10.5px;font-weight:750}
+.allocCards{display:grid;gap:8px;list-style:none;margin:0;padding:0;flex:1;min-width:180px}
+.allocCard{display:flex;align-items:baseline;gap:12px;border:1.5px solid var(--line);border-left-width:6px;border-radius:12px;padding:8px 14px;background:var(--surface)}
+.allocCard b{font-size:22px;font-variant-numeric:tabular-nums;min-width:64px}
+.allocCard span{color:var(--muted);font-weight:700;font-size:13.5px}
+.allocCard.locked{border-left-color:var(--teal)}
+.allocCard.vesting{border-left-color:color-mix(in srgb,var(--teal) 42%,var(--card))}
+.allocCard.open{border-left-color:var(--amber)}
+.milestoneRail{position:relative;height:104px;margin:10px 26px 2px}
+.railTrack{position:absolute;left:0;right:0;top:50px;height:8px;border-radius:999px;background:var(--line);overflow:hidden}
+.railFill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,var(--teal),var(--amber))}
+.railStop{position:absolute;top:54px;transform:translate(-50%,-50%)}
+.railDot{display:block;width:16px;height:16px;border-radius:50%;background:var(--card);border:3.5px solid var(--muted)}
+.railStop.reached .railDot{border-color:var(--teal);background:var(--teal)}
+.railLabel{position:absolute;left:50%;transform:translateX(-50%);display:grid;justify-items:center;white-space:nowrap;line-height:1.25}
+.railStop.above .railLabel{bottom:16px}
+.railStop.below .railLabel{top:16px}
+.railLabel b{font-size:13.5px}
+.railLabel small{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.railNow{position:absolute;top:54px;transform:translate(-50%,-50%);z-index:2}
+.railNowPin{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:var(--ink);color:var(--paper);font-size:12px;font-weight:850;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.railNowPin:after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:5px solid transparent;border-top-color:var(--ink)}
+@media(max-width:560px){.milestoneRail{margin:10px 30px 2px}.railLabel b{font-size:12.5px}.allocDonut{width:104px;height:104px}}
+.themeToggle{width:44px;height:44px;min-width:44px;min-height:44px;max-height:44px;aspect-ratio:1/1;border-radius:50%;padding:0}
+:root[data-style="prisma"] .btn.themeToggle,:root[data-style="lembar"] .btn.themeToggle{min-height:44px;height:44px;width:44px;aspect-ratio:1/1;border-radius:50%}
+.allocDonut{width:104px;height:104px}
+@media(max-width:560px){.allocDonut{width:92px;height:92px}.allocCards{min-width:150px}.railNowPin{transform:translateX(-78%)}.railNowPin:after{left:78%}}

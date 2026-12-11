@@ -1,7 +1,10 @@
-import { createPublicClient, createWalletClient, custom, defineChain, http, type Address, type Hex } from 'viem';
+import { createPublicClient, createWalletClient, custom, defineChain, fallback, http, type Address, type Hex } from 'viem';
 import { giwaSepoliaAutoRouteDeployment } from '@ammora-protocol/sdk';
 
 export const RPC = 'https://sepolia-rpc.giwa.io';
+// Second official GIWA endpoint from GIWA docs. Reads fail over to it when
+// the primary RPC is degraded, instead of marking every launch unread.
+export const RPC_FLASHBLOCKS = 'https://sepolia-rpc-flashblocks.giwa.io';
 export const EXPLORER = 'https://sepolia-explorer.giwa.io';
 export const giwaSepolia = defineChain({
   id: 91342, name: 'GIWA Sepolia',
@@ -20,7 +23,10 @@ export const CONCENTRATED_FACTORY = dep.launch.concentratedFactory as Address;
 export const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 export const publicClient = createPublicClient({
   chain: giwaSepolia,
-  transport: http(RPC, { batch: { wait: 16 }, retryCount: 3, retryDelay: 1000, timeout: 45000 }),
+  transport: fallback([
+    http(RPC, { batch: { wait: 16 }, retryCount: 1, retryDelay: 600, timeout: 15000 }),
+    http(RPC_FLASHBLOCKS, { batch: { wait: 16 }, retryCount: 1, retryDelay: 600, timeout: 15000 }),
+  ], { rank: { interval: 60000, sampleCount: 5, timeout: 4000 } }),
 });
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 declare global { interface Window { ethereum?: any } }

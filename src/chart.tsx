@@ -25,25 +25,49 @@ export function Progress({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-/* Allocation band: segment widths are exactly the percentages. Labels live
-   in the legend under the band, never inside a segment, so a small share
-   stays visible and text can never stretch a segment. Patterns differ too,
-   so meaning does not rely on colour alone. */
+/* Allocation donut, redesigned (data-visualization skill: part of whole
+   with few categories reads fastest as a donut with direct labels).
+   Arc lengths are exactly the percentages. Each share also gets a card
+   with its number big, so meaning never relies on colour alone and a
+   small share stays readable. The whole figure carries one aria-label
+   sentence for screen readers; the cards are real list items. */
 export function AllocBar({ locked, vesting, unlocked, example = false }: { locked: number; vesting: number; unlocked: number; example?: boolean }) {
   const total = locked + vesting + unlocked || 1;
-  const w = (v: number) => `${(v / total) * 100}%`;
-  return (<>
-    <div className="allocBar" role="img" aria-label={`${example ? 'Example split' : 'Liquidity split'}: ${fmt(locked)} percent locked for good, ${fmt(vesting)} percent released over time, ${fmt(unlocked)} percent free`}>
-      <span className="alloc locked" style={{ width: w(locked) }} />
-      <span className="alloc vesting" style={{ width: w(vesting) }} />
-      <span className="alloc open" style={{ width: w(unlocked) }} />
+  const parts = [
+    { key: 'locked', label: 'Locked for good', value: locked },
+    { key: 'vesting', label: 'Released over time', value: vesting },
+    { key: 'open', label: 'Free', value: unlocked },
+  ];
+  const r = 34, c = 2 * Math.PI * r;
+  let acc = 0;
+  const arcs = parts.map((part) => {
+    const frac = part.value / total;
+    const arc = { ...part, dash: `${Math.max(0, frac * c - 2)} ${c}`, offset: -acc * c };
+    acc += frac;
+    return arc;
+  });
+  return (
+    <div className="allocDonutWrap">
+      <svg className="allocDonut" viewBox="0 0 84 84" role="img"
+        aria-label={`${example ? 'Example split' : 'Liquidity split'}: ${fmt(locked)} percent locked for good, ${fmt(vesting)} percent released over time, ${fmt(unlocked)} percent free`}>
+        <circle className="donutTrack" cx="42" cy="42" r={r} />
+        {arcs.map((arc) => (
+          <circle key={arc.key} className={`donutArc ${arc.key}`} cx="42" cy="42" r={r}
+            strokeDasharray={arc.dash} strokeDashoffset={arc.offset} />
+        ))}
+        <text className="donutCenter" x="42" y="40" textAnchor="middle">{fmt(locked)}%</text>
+        <text className="donutCenterSub" x="42" y="54" textAnchor="middle">locked</text>
+      </svg>
+      <ul className="allocCards">
+        {parts.map((part) => (
+          <li key={part.key} className={`allocCard ${part.key}`}>
+            <b>{fmt(part.value)}%</b>
+            <span>{part.label}</span>
+          </li>
+        ))}
+      </ul>
     </div>
-    <ul className="allocLegend">
-      <li><span className="swatch locked" aria-hidden="true" />Locked for good <b>{fmt(locked)}%</b></li>
-      <li><span className="swatch vesting" aria-hidden="true" />Released over time <b>{fmt(vesting)}%</b></li>
-      <li><span className="swatch open" aria-hidden="true" />Free <b>{fmt(unlocked)}%</b></li>
-    </ul>
-  </>);
+  );
 }
 
 /* Covenant journey chart, redesigned from scratch (data-visualization
@@ -146,18 +170,27 @@ export function CovenantCurveChart({ initialPct = 72, title = 'Example: how grad
             onChange={(e) => setScrubPct(Number(e.target.value))} />
         </label>
       )}
-      <details className="chartTable">
-        <summary>Chart numbers as text</summary>
-        <table>
-          <thead><tr><th scope="col">Milestone</th><th scope="col">Progress</th><th scope="col">Price vs launch</th></tr></thead>
-          <tbody>
-            {MILESTONES.map((m) => (
-              <tr key={m.pct}><th scope="row">{m.label}</th><td>{m.pct}%</td><td>about {priceAt(m.pct / 100).toFixed(1)}x</td></tr>
-            ))}
-            {pct !== null && <tr><th scope="row">now</th><td>{Number(pct.toFixed(2))}%</td><td>about {priceAt(p).toFixed(1)}x</td></tr>}
-          </tbody>
-        </table>
-      </details>
+      {/* Milestone rail replaces the numbers-as-text table: the same four
+          milestones as stops on one track, read at a glance, with the
+          current position pinned. Screen readers get one sentence. */}
+      <div className="milestoneRail" role="img"
+        aria-label={`Milestones: ${MILESTONES.map((m) => `${m.label} at ${m.pct} percent, price about ${priceAt(m.pct / 100).toFixed(1)} times launch`).join('; ')}${pct !== null ? `; now at ${Number(pct.toFixed(2))} percent, price about ${priceAt(p).toFixed(1)} times launch` : ''}`}>
+        <span className="railTrack" aria-hidden="true">
+          {pct !== null && <span className="railFill" style={{ width: `${pct}%` }} />}
+        </span>
+        {MILESTONES.map((m, i) => (
+          <span key={m.pct} className={`railStop ${i % 2 ? 'below' : 'above'} ${pct !== null && pct >= m.pct ? 'reached' : ''}`}
+            style={{ left: `${m.pct}%` }} aria-hidden="true">
+            <span className="railDot" />
+            <span className="railLabel"><b>{m.label}</b><small>{m.pct}% · {priceAt(m.pct / 100).toFixed(m.pct === 100 ? 0 : 1)}x</small></span>
+          </span>
+        ))}
+        {pct !== null && (
+          <span className="railNow" style={{ left: `${pct}%` }} aria-hidden="true">
+            <span className="railNowPin">now {Number(pct.toFixed(pct < 10 ? 2 : 0))}%</span>
+          </span>
+        )}
+      </div>
       {split ? (<>
         <AllocBar locked={split.locked} vesting={split.vesting} unlocked={split.unlocked} example={example} />
         <p className="chartNote">{example ? 'Example split only. Every token carries its own split, fixed before the first sale.' : 'This split was fixed before the first sale and cannot be changed.'}</p>

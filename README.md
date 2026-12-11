@@ -345,3 +345,20 @@ score ring, and progress moved to `src/chart.tsx`, theme icon to
 alone. Swap in the opened pool remains not offered: SDK 0.4.2 refuses
 the concentrated auto-route, the UI states that and links the pool on
 the explorer.
+
+## v0.14.0 Lucide theme icon, donut and milestone rail, RPC failover
+
+The theme toggle now uses vendored Lucide sun and moon path data
+(ISC and MIT, see THIRD_PARTY_NOTICES.md) at exactly 24x24 px. The
+real cause of the not-round look was the button itself: the Prisma
+button rule set min-height 48px, so the toggle rendered 44x48, an
+oval. It now measures 44x44 at every width, and the sun circle
+measures 8x8 px. The "Chart numbers as text" table and the allocation
+bar are replaced: milestones are stops on one rail with a now pin,
+and the split is a donut with exact arc lengths plus one card per
+share with its number big. Screen readers get one sentence per
+figure. Reads fail over between the two official GIWA RPC endpoints
+(primary and Flashblocks) and enrich two launches at a time, visible
+cards first: measured 7 of 24 fully read in 9,8 s, versus 0 of 24 at
+concurrency 6. Immutable facts stay cached in localStorage and are
+saved after each stage. Helpers moved to `src/ui-util.ts`.

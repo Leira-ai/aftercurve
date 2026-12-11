@@ -9,7 +9,7 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 let fail = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok' : 'FAIL'} ${name}`); if (!ok) fail++; };
 
-check('version 0.13.0', pkg.version === '0.13.0');
+check('version 0.14.0', pkg.version === '0.14.0');
 check('carousel region with roledescription', app.includes('aria-roledescription="carousel"'));
 check('carousel keyboard arrows', app.includes("e.key === 'ArrowRight'") && app.includes("e.key === 'ArrowLeft'"));
 check('carousel scroll snap rail', css.includes('scroll-snap-type:x mandatory'));
@@ -36,7 +36,7 @@ check('reduced motion block', css.includes('@media(prefers-reduced-motion:reduce
 check('favicon and manifest', idx.includes('favicon.svg') && idx.includes('site.webmanifest'));
 check('og image large card', idx.includes('og.png') && idx.includes('summary_large_image'));
 check('theme color both modes', (idx.match(/theme-color/g) || []).length >= 2);
-check('footer grid', app.includes('footerGrid') && app.includes('v0.13.0'));
+check('footer grid', app.includes('footerGrid') && app.includes('v0.14.0'));
 check('plain hero launchpad', app.includes('Token launchpad') && app.includes('no real money'));
 check('score label attached', app.includes('higher means more is locked'));
 check('human status labels', app.includes('Selling on launch curve') && app.includes('Pool open'));
@@ -45,11 +45,11 @@ check('toast live region permanent', app.includes('toastLive'));
 check('accounts changed listener', app.includes('accountsChanged') && app.includes('chainChanged'));
 check('theme toggle icon only', app.includes('themeToggle') && !app.includes("{theme === 'dark' ? 'Light' : 'Dark'}") && app.includes('aria-label={`Switch to'));
 check('chart purpose plain', app.includes('One road: people buy'));
-check('chart text alternative table', app.includes('Chart numbers as text'));
-check('theme icon perfect circles', app.includes('r="5"') && app.includes('moonCut'));
+check('milestone rail no text table', app.includes('milestoneRail') && !app.includes('Chart numbers as text'));
+check('theme icon lucide vendored', app.includes('Lucide') && app.includes('cx="12" cy="12" r="4"'));
 check('log scale declared', app.includes('log scale'));
-check('alloc legend', app.includes('allocLegend') && app.includes('Locked for good'));
-check('alloc exact flex none', css.includes('.alloc{flex:none'));
+check('alloc donut cards', app.includes('allocDonut') && app.includes('Locked for good'));
+check('theme icon square locked', css.includes('.themeIcon{width:24px;height:24px;aspect-ratio:1/1'));
 check('wallet panel', app.includes('walletPanel') && app.includes('Disconnect in this app'));
 check('create name empty', app.includes("useState('')") && !app.includes("useState('Aftercurve')"));
 if (fail) { console.error(`${fail} styling checks failed`); process.exit(1); }
