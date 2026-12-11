@@ -1,7 +1,7 @@
 {
   "name": "aftercurve",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node scripts/test-score.mjs"
+    "test": "node scripts/test-score.mjs && node scripts/test-status.mjs && node scripts/test-unlock.mjs"
   },
   "dependencies": {
     "@ammora-protocol/sdk": "0.4.2",
