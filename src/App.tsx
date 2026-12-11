@@ -14,6 +14,8 @@ import { isNonZeroAddress, sanitizeStoredTreasury } from './address';
 import { compareRows, toggleCompare } from './compare';
 import { resolveTheme, type ThemeChoice } from './theme';
 import { PREVIEW_STYLES, parsePreviewStyle, previewDefaultTheme, resolveStyle } from './preview';
+import { AllocBar, CovenantCurveChart, Progress, ScoreRing } from './chart';
+import { ThemeIcon } from './icons';
 
 // viem + Ammora SDK + chain clients: lazy chunk, loaded on first chain use.
 let heavyCache: Promise<any> | null = null;
@@ -28,6 +30,10 @@ const DEMO = { token: '0xdFD5CD0ED1C30FD81768863de2dDeB1CccD63AEc', curve: '0x7d
 function load<T>(k: string, d: T): T { try { const v = localStorage.getItem('aftercurve:' + k); return v ? JSON.parse(v) : d; } catch { return d; } }
 function save(k: string, v: unknown) { try { localStorage.setItem('aftercurve:' + k, JSON.stringify(v)); } catch { /* cache only */ } }
 const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+// One retry with backoff, so a single RPC hiccup does not mark a read failed.
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch { await sleep(700); return fn(); }
+}
 const STATUS = ['Not started yet', 'Selling on launch curve', 'Ready to open pool', 'Pool open'];
 const SCORE_LABEL = 'Score is out of 100. Higher means more is locked. It is not a safety guarantee.';
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -83,124 +89,6 @@ function useCountUp(target: number, ms = 900) {
     return () => cancelAnimationFrame(raf);
   }, [target, ms]);
   return value;
-}
-
-function ScoreRing({ score, size = 76, label = 'Score' }: { score: number; size?: number; label?: string }) {
-  const shown = Math.max(0, Math.min(100, Math.round(score)));
-  const r = 30; const c = 2 * Math.PI * r;
-  return (
-    <div className="scoreRing" style={{ width: size, height: size }} role="img" aria-label={`${label} ${Math.round(score)} of 100`}>
-      <svg viewBox="0 0 72 72" aria-hidden="true">
-        <circle className="ringTrack" cx="36" cy="36" r={r} />
-        <circle className="ringValue" cx="36" cy="36" r={r} strokeDasharray={c} strokeDashoffset={c - (c * shown) / 100} />
-      </svg>
-      <span className="ringNum">{shown}</span>
-    </div>
-  );
-}
-
-function Progress({ pct, label }: { pct: number; label: string }) {
-  const clamped = Math.max(0, Math.min(100, pct));
-  return (
-    <span className="progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clamped)}>
-      <span className="progressFill" style={{ width: `${clamped}%` }} />
-    </span>
-  );
-}
-
-/* Allocation band: segment widths are exactly the percentages. Labels live
-   in the legend under the band, never inside a segment, so a small share
-   stays visible and text can never stretch a segment. Patterns differ too,
-   so meaning does not rely on colour alone. */
-function AllocBar({ locked, vesting, unlocked, example = false }: { locked: number; vesting: number; unlocked: number; example?: boolean }) {
-  const total = locked + vesting + unlocked || 1;
-  const w = (v: number) => `${(v / total) * 100}%`;
-  return (<>
-    <div className="allocBar" role="img" aria-label={`${example ? 'Example split' : 'Liquidity split'}: ${fmt(locked)} percent locked for good, ${fmt(vesting)} percent released over time, ${fmt(unlocked)} percent free`}>
-      <span className="alloc locked" style={{ width: w(locked) }} />
-      <span className="alloc vesting" style={{ width: w(vesting) }} />
-      <span className="alloc open" style={{ width: w(unlocked) }} />
-    </div>
-    <ul className="allocLegend">
-      <li><span className="swatch locked" aria-hidden="true" />Locked for good <b>{fmt(locked)}%</b></li>
-      <li><span className="swatch vesting" aria-hidden="true" />Released over time <b>{fmt(vesting)}%</b></li>
-      <li><span className="swatch open" aria-hidden="true" />Free <b>{fmt(unlocked)}%</b></li>
-    </ul>
-  </>);
-}
-
-/* Covenant curve chart: price is a formula of progress, graduation is a
-   threshold, and the covenant allocation sits under the axis. Scrub it. */
-function CovenantCurveChart({ initialPct = 72, title = 'Example: how graduation works', example = true, alloc, statusLabel }: {
-  initialPct?: number | null; title?: string; example?: boolean;
-  alloc?: { locked: number; vesting: number; unlocked: number } | null; statusLabel?: string;
-}) {
-  const [scrubPct, setScrubPct] = useState(72);
-  const pct = example ? scrubPct : (initialPct === null || initialPct === undefined ? null : Math.max(0, Math.min(100, initialPct)));
-  const W = 440, H = 330, L = 46, R = 414, T = 32, B = 252;
-  const priceAt = (p: number) => Math.pow(1 / (1 - 0.86 * p), 2);
-  const maxLog = Math.log10(priceAt(1));
-  const x = (p: number) => L + p * (R - L);
-  const y = (p: number) => B - (Math.log10(priceAt(p)) / maxLog) * (B - T);
-  const pts = Array.from({ length: 41 }, (_, i) => i / 40);
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)} ${y(p).toFixed(1)}`).join(' ');
-  const area = `${line} L${R} ${B} L${L} ${B} Z`;
-  const p = (pct ?? 0) / 100;
-  const stage = statusLabel ?? (pct === null ? 'Reading how close this token is to opening its pool'
-    : pct >= 100 ? 'Pool open' : pct >= 80 ? 'Close to opening its pool' : 'Selling on launch curve');
-  const readout = pct === null
-    ? 'Reading this token from chain. No progress number is shown until it is read.'
-    : `${Number(pct.toFixed(2))}% of the way to opening the pool. Price about ${priceAt(p).toFixed(1)}x the launch price. ${stage}.`;
-  const split = alloc ?? (example ? { locked: 60, vesting: 35, unlocked: 5 } : null);
-  return (
-    <div className="heroArt chartPanel">
-      <div className="chartHead">
-        <span className="chartTitle">{title}</span>
-        <span className="chartReadout" aria-live="polite">{readout}</span>
-      </div>
-      <p className="chartPurpose">What this shows: the line is the price. It rises as people buy, and at the right edge the pool opens. The band under it is where the liquidity goes, fixed before the first sale.</p>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Price curve chart. ${readout}`}>
-        <defs>
-          <linearGradient id="chartGrad" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0%" className="gradA" /><stop offset="62%" className="gradB" /><stop offset="100%" className="gradC" />
-          </linearGradient>
-          <linearGradient id="chartArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" className="areaA" /><stop offset="100%" className="areaB" />
-          </linearGradient>
-        </defs>
-        {[1, 2, 4, 8, 16, 32].map((v) => {
-          const gy = B - (Math.log10(v) / maxLog) * (B - T);
-          return (<g key={v}><line className="gridLine" x1={L} x2={R} y1={gy} y2={gy} /><text className="axisLabel" x={L - 8} y={gy + 4} textAnchor="end">{v}x</text></g>);
-        })}
-        <path className="curveArea" d={area} fill="url(#chartArea)" />
-        <line className="thresholdLine" x1={R} x2={R} y1={T - 8} y2={B} />
-        <path className="chartCurve" d={line} stroke="url(#chartGrad)" />
-        {pct !== null && (<>
-          <line className="crossLine" x1={x(p)} x2={x(p)} y1={y(p)} y2={B} />
-          <circle className="chartDot" cx={x(p)} cy={y(p)} r="7" />
-        </>)}
-        <g className="sealGroup chartSeal">
-          <circle className="sealPulse" cx={R} cy={y(1)} r="16" />
-          <circle className="sealCore" cx={R} cy={y(1)} r="10" />
-          <path className="sealCheck" d={`M${R - 5} ${y(1)} l4 4 l7 -8`} />
-        </g>
-        <text className="axisLabel strong" x={L} y={B + 22}>launch</text>
-        <text className="axisLabel" x={(L + R) / 2} y={B + 22} textAnchor="middle">money in the curve</text>
-        <text className="axisLabel strong thresholdLabel" x={R} y={B + 22} textAnchor="end">pool opens</text>
-        <text className="axisLabel" x={L} y={20}>price vs launch, log scale</text>
-        <text className="axisLabel strong thresholdLabel" x={R - 18} y={20} textAnchor="end">pool opens here</text>
-      </svg>
-      {example && (
-        <label className="scrubLabel">Drag to see the price as pool opening gets closer
-          <input className="scrub" type="range" min={0} max={100} step={1} value={scrubPct} aria-label="Example progress toward opening the pool, percent" onChange={(e) => setScrubPct(Number(e.target.value))} />
-        </label>
-      )}
-      {split ? (<>
-        <AllocBar locked={split.locked} vesting={split.vesting} unlocked={split.unlocked} example={example} />
-        <p className="chartNote">{example ? 'Example split only. Every token carries its own split, fixed before the first sale.' : 'This split was fixed before the first sale and cannot be changed.'}</p>
-      </>) : <p className="chartNote">Launch rules could not be read yet, so no split is shown for this token.</p>}
-    </div>
-  );
 }
 
 function FieldError({ msg }: { msg?: string }) {
@@ -348,13 +236,14 @@ export default function App() {
       const head = await publicClient.getBlockNumber();
       setBlock(head.toString());
       const ev: any = (ammoraLaunchFactoryV4Abi as unknown as any[]).find((x) => x.name === 'LaunchCreated');
+      // Log windows in parallel (3 at a time), not one by one with sleeps.
       let found: Launch[] = [];
-      for (let i = 0; i < 6; i++) {
-        const to = head - BigInt(i) * 10000n;
-        const part: any[] = await publicClient.getLogs({ address: FACTORY, event: ev, fromBlock: to - 9999n, toBlock: to });
-        found = part.map((l): Launch => ({ token: l.args.token, curve: l.args.curve, configId: l.args.configId.toString(), creator: l.args.creator, block: l.blockNumber.toString(), readState: 'reading', factsState: 'reading' })).concat(found);
-        if (found.length >= 24) break;
-        await sleep(300);
+      for (let base = 0; base < 6 && found.length < 24; base += 3) {
+        const parts: any[][] = await Promise.all([0, 1, 2].map((k) => {
+          const to = head - BigInt(base + k) * 10000n;
+          return publicClient.getLogs({ address: FACTORY, event: ev, fromBlock: to - 9999n, toBlock: to });
+        }));
+        found = parts.flat().map((l): Launch => ({ token: l.args.token, curve: l.args.curve, configId: l.args.configId.toString(), creator: l.args.creator, block: l.blockNumber.toString(), readState: 'reading', factsState: 'reading' })).concat(found);
       }
       found = found.slice(-24).reverse();
       // Immutable facts (token name, symbol, decimals, locked rules) never
@@ -371,6 +260,12 @@ export default function App() {
         }
       }
       if (found.length) setLaunches([...found]);
+      // Many launches share one Config: read each Config once, share it.
+      const configReads = new Map<string, Promise<any>>();
+      const readConfig = (id: string) => {
+        if (!configReads.has(id)) configReads.set(id, getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(id), head));
+        return configReads.get(id)!;
+      };
       const enrichOne = async (l: Launch) => {
         const curve = new AmmoraV4LaunchCurveClient(publicClient as any, l.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
         const jobs: Promise<void>[] = [];
@@ -383,12 +278,12 @@ export default function App() {
           l.name = name; l.symbol = symbol; l.decimals = decimals;
         })());
         jobs.push((async () => {
-          const st: any = await curve.getStateAtBlock(head);
+          const st: any = await withRetry(() => curve.getStateAtBlock(head));
           l.status = st.status; l.quoteReserve = st.quoteReserve.toString(); l.threshold = st.migrationQuoteThreshold.toString();
         })());
-        jobs.push((async () => { l.progressBps = (await curve.getMigrationProgressAtBlock(head)).progressBps; })());
+        jobs.push((async () => { l.progressBps = ((await withRetry(() => curve.getMigrationProgressAtBlock(head))) as any).progressBps; })());
         if (!l.facts && l.configId !== '6') jobs.push((async () => {
-          const cfg: any = await getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(l.configId), head);
+          const cfg: any = await withRetry(() => readConfig(l.configId));
           const f = covenantFacts(cfg.config);
           l.facts = { ...f, lockedTotal: f.lockedTotal.toString() };
           l.factsState = f.hasCovenant ? 'read' : 'none';
@@ -400,8 +295,8 @@ export default function App() {
         else { l.readState = 'failed'; if (!l.facts) l.factsState = 'failed'; }
       };
       const runQueue = async (queue: Launch[]) => {
-        for (let i = 0; i < queue.length; i += 4) {
-          await Promise.all(queue.slice(i, i + 4).map(enrichOne));
+        for (let i = 0; i < queue.length; i += 6) {
+          await Promise.all(queue.slice(i, i + 6).map(enrichOne));
           setLaunches([...found]);
         }
       };
@@ -442,7 +337,7 @@ export default function App() {
     const head = await publicClient.getBlockNumber();
     setBlock(head.toString());
     const curve = new AmmoraV4LaunchCurveClient(publicClient as any, l.curve, { launchFactory: FACTORY, feePolicy: FEE_POLICY });
-    const st: any = await curve.getStateAtBlock(head);
+    const st: any = await withRetry(() => curve.getStateAtBlock(head));
     if (selectedRef.current && selectedRef.current.curve !== l.curve) return { head, st };
     setCurveState(st); setCurveStateFor(l.curve);
     if (!l.symbol) {
@@ -456,7 +351,7 @@ export default function App() {
       } catch { setTokenMeta({}); }
     } else setTokenMeta({ name: l.name, symbol: l.symbol, decimals: l.decimals });
     try { setProgress(await curve.getMigrationProgressAtBlock(head)); } catch { setProgress(null); }
-    try { const cfg: any = await getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(l.configId), head); setConfig(cfg); } catch { setConfig(null); }
+    try { const cfg: any = await withRetry(() => getAmmoraV4ConfigAtBlock(publicClient as any, REGISTRY, BigInt(l.configId), head)); setConfig(cfg); } catch { setConfig(null); }
     if (st.status === 3 && st.canonicalPool !== ZERO) {
       try { setPoolState(await new ARLClient(publicClient as any, st.canonicalPool, 'concentrated').getPoolState()); } catch { setPoolState(null); }
     } else setPoolState(null);
@@ -913,9 +808,7 @@ export default function App() {
         <div className="topmeta">
           <span className="netPill" tabIndex={0} role="note" aria-label="GIWA Sepolia testnet, chain 91342. Testnet only, no real money." data-tip="Testnet only. No real money."><span className="netDot" aria-hidden="true" />GIWA Sepolia testnet · 91342 · no real money</span>
           <button className="btn ghost themeToggle" onClick={toggleTheme} aria-pressed={theme === 'dark'} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
-            {theme === 'dark'
-              ? <svg className="themeIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19" /></svg>
-              : <svg className="themeIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.4 14.2A8.6 8.6 0 1 1 9.8 3.6a7 7 0 1 0 10.6 10.6Z" /></svg>}
+            <ThemeIcon dark={theme === 'dark'} />
           </button>
           {account ? (
             <span className="walletWrap">
@@ -1443,7 +1336,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, and approvals are for the exact amount only.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.12.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
+        <p className="footerMeta">Aftercurve v0.13.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How the score works</h2>

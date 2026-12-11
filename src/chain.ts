@@ -20,7 +20,7 @@ export const CONCENTRATED_FACTORY = dep.launch.concentratedFactory as Address;
 export const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 export const publicClient = createPublicClient({
   chain: giwaSepolia,
-  transport: http(RPC, { batch: { wait: 16 }, retryCount: 3, retryDelay: 700, timeout: 30000 }),
+  transport: http(RPC, { batch: { wait: 16 }, retryCount: 3, retryDelay: 1000, timeout: 45000 }),
 });
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 declare global { interface Window { ethereum?: any } }

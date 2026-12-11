@@ -326,3 +326,22 @@ and SDK code is isolated in `chain.ts` and the lazy `heavy.ts` chunk.
 RPC reads batch, retry with delay, and only cache successes. CI runs
 `npm ci`, `npm test`, and `npm run build` on every push. Deploy is the
 `dist/` build pushed to the `gh-pages` branch.
+
+## v0.13.0 journey chart, perfect-circle icon, faster honest reads
+
+The covenant chart was redesigned from scratch as one road: three
+labelled zones (selling, almost there, pool opens), milestone dots with
+direct labels (launch, halfway, almost there, pool opens, each with
+progress and price multiple), the travelled part of the road drawn
+thicker, a big readout number, and a "Chart numbers as text" table as
+the text alternative. The theme toggle icon is now true circles only:
+sun centre r=5 with eight equal rays, moon from two circles subtracted
+by mask, 44px target, no text. Discover reads log windows in parallel,
+reads each shared Config once, retries each job once with backoff, and
+enriches six launches at a time; `scripts/measure-discover.mjs`
+measures full reads against the public RPC. Chart, allocation band,
+score ring, and progress moved to `src/chart.tsx`, theme icon to
+`src/icons.tsx`, so `App.tsx` shrinks and each piece is reviewable
+alone. Swap in the opened pool remains not offered: SDK 0.4.2 refuses
+the concentrated auto-route, the UI states that and links the pool on
+the explorer.

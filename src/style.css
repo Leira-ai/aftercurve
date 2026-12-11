@@ -592,3 +592,22 @@ html,body{overflow-x:clip}
 
 .railSingle{display:block;overflow:visible}
 .railSingle .railCard{max-width:none}
+
+/* v0.13 journey chart + perfect-circle theme icon */
+.themeIcon{width:22px;height:22px;flex:none}
+.themeIcon circle{fill:currentColor;stroke:none}
+.themeIcon line{stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.chartBig{display:grid;justify-items:end;line-height:1.05}
+.chartBig b{font-size:30px;font-variant-numeric:tabular-nums}
+.chartBig small{color:var(--muted);font-size:12.5px;font-weight:700}
+.zoneSell{fill:var(--tealSoft);opacity:.45}
+.zoneNear{fill:var(--amberSoft);opacity:.65}
+.zoneLabel{fill:var(--muted);font-size:12.5px;font-weight:800;letter-spacing:.02em}
+.chartTravelled{fill:none;stroke:var(--teal);stroke-width:7;stroke-linecap:round;opacity:.9}
+.milestone{fill:var(--card);stroke:var(--muted);stroke-width:2.5}
+.chartDotCore{fill:var(--teal)}
+.chartTable{margin-top:4px;font-size:13.5px}
+.chartTable summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:750;color:var(--muted)}
+.chartTable table{border-collapse:collapse;width:100%}
+.chartTable th,.chartTable td{padding:7px 10px;text-align:left;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.chartTable thead th{color:var(--muted);border-top:none}
