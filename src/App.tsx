@@ -1316,7 +1316,7 @@ export default function App() {
             <p>Every transaction is simulated before your wallet signs, and approvals are for the exact amount only.</p>
           </div>
         </div>
-        <p className="footerMeta">Aftercurve v0.14.0 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
+        <p className="footerMeta">Aftercurve v0.14.1 · GIWA Sepolia testnet (chain 91342), no real money · Ammora SDK 0.4.2</p>
       </footer>
       <dialog ref={scoreDialogRef} className="modal" aria-labelledby="scoreModalTitle">
         <h2 id="scoreModalTitle">How the score works</h2>

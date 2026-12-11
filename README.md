@@ -362,3 +362,11 @@ figure. Reads fail over between the two official GIWA RPC endpoints
 cards first: measured 7 of 24 fully read in 9,8 s, versus 0 of 24 at
 concurrency 6. Immutable facts stay cached in localStorage and are
 saved after each stage. Helpers moved to `src/ui-util.ts`.
+
+## v0.14.1 milestone labels, Dependabot
+
+Milestone rail labels shortened (near, pool open) so they never
+collide at 390 px. Dependabot watches npm and GitHub Actions weekly.
+Current live version: v0.14.1. ACURVE proof covenant scores 55/100
+under the honest formula. Not yet posted or submitted, waiting for
+final approval.
