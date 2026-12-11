@@ -229,3 +229,14 @@ operating system by default, can be toggled in the header, and the
 choice is stored locally. Comparison and creator track record are built
 only from Config facts and launches already read from chain; neither is
 a safety claim.
+
+## v0.5.0 visual identity
+
+The sealed curve: an animated hero curve rises from launch and settles
+into the amber seal point of the promise at graduation. The same motif
+carries the Covenant Score ring with count-up, graduation and unlock
+progress bars, the three-step timeline, wizard progress, skeleton
+loading, illustrated empty states, page transitions, and button and
+theme microinteractions. Pure CSS and inline SVG, no animation library.
+All motion respects prefers-reduced-motion, and every decoration reads
+in light and dark mode.
