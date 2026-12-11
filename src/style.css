@@ -496,3 +496,8 @@ html{scroll-padding-bottom:110px}
 @media(max-width:560px){.railTitle{font-size:20px}}
 .chartHead{display:grid;gap:2px}
 .sealPulse{transform-origin:center}
+.railWrap,.rail,.hero>*{min-width:0;max-width:100%}
+@media(max-width:900px){.nav{width:calc(100% - 24px)}}
+html,body{overflow-x:clip}
+.railWrap{width:100%;overflow:hidden}
+.rail{width:100%}
