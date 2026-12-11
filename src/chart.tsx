@@ -81,8 +81,8 @@ const priceAt = (p: number) => Math.pow(1 / (1 - 0.86 * p), 2);
 const MILESTONES = [
   { pct: 0, label: 'launch' },
   { pct: 50, label: 'halfway' },
-  { pct: 80, label: 'almost there' },
-  { pct: 100, label: 'pool opens' },
+  { pct: 80, label: 'near' },
+  { pct: 100, label: 'pool open' },
 ];
 
 export function CovenantCurveChart({ initialPct = 72, title = 'Example: how graduation works', example = true, alloc, statusLabel }: {
@@ -145,8 +145,8 @@ export function CovenantCurveChart({ initialPct = 72, title = 'Example: how grad
         {MILESTONES.map((m) => (
           <g key={m.pct}>
             <circle className="milestone" cx={x(m.pct / 100)} cy={y(m.pct / 100)} r="4.5" />
-            <text className="axisLabel strong" x={m.pct === 80 ? x(0.8) - 34 : x(m.pct / 100)} y={B + 24} textAnchor={m.pct === 0 ? 'start' : m.pct === 100 ? 'end' : 'middle'}>{m.label}</text>
-            <text className="axisLabel" x={m.pct === 80 ? x(0.8) - 34 : x(m.pct / 100)} y={B + 42} textAnchor={m.pct === 0 ? 'start' : m.pct === 100 ? 'end' : 'middle'}>{m.pct}% · {priceAt(m.pct / 100).toFixed(m.pct === 100 ? 0 : 1)}x</text>
+            <text className="axisLabel strong" x={x(m.pct / 100)} y={B + 24} textAnchor={m.pct === 0 ? 'start' : m.pct === 100 ? 'end' : 'middle'}>{m.label}</text>
+            <text className="axisLabel" x={x(m.pct / 100)} y={B + 42} textAnchor={m.pct === 0 ? 'start' : m.pct === 100 ? 'end' : 'middle'}>{m.pct}% · {priceAt(m.pct / 100).toFixed(m.pct === 100 ? 0 : 1)}x</text>
           </g>
         ))}
         <line className="thresholdLine" x1={R} x2={R} y1={T - 10} y2={B} />
