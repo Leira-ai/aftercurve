@@ -1,0 +1,19 @@
+import assert from 'node:assert';
+import { covenantScore, covenantSummary } from '../src/score.ts';
+
+// ACURVE proof covenant: LP 60 locked, 35 vesting, 5 unlocked, team 5%
+const acurve = { lpLockedPct: 60, lpVestingPct: 35, lpUnlockedPct: 5, lockedPctOfSupply: 5, creatorSharePct: 50, cliffFeeBps: 100, migrationFeeBps: 100, hasCovenant: true };
+const a = covenantScore(acurve);
+assert.ok(a.score >= 60 && a.score <= 90, `ACURVE score ${a.score}`);
+assert.deepEqual(a.flags, []);
+
+const weak = covenantScore({ lpLockedPct: 0, lpVestingPct: 0, lpUnlockedPct: 100, lockedPctOfSupply: 0, creatorSharePct: 90, cliffFeeBps: 500, migrationFeeBps: 1000, hasCovenant: false });
+assert.ok(weak.score < 20, `weak score ${weak.score}`);
+assert.ok(weak.flags.length >= 5);
+
+const max = covenantScore({ lpLockedPct: 100, lpVestingPct: 0, lpUnlockedPct: 0, lockedPctOfSupply: 10, creatorSharePct: 0, cliffFeeBps: 0, migrationFeeBps: 0, hasCovenant: true });
+assert.equal(max.score, 80); // lock 40 + team 20 + fees 20, no vesting points
+
+const summary = covenantSummary('Aftercurve', 'ACURVE', 186, acurve);
+assert.ok(summary.includes('Config 186') && summary.includes('not a safety claim'));
+console.log('test-score OK', { acurve: a.score, weak: weak.score, max: max.score });

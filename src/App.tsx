@@ -14,6 +14,7 @@ import {
   addrUrl, connectWallet, publicClient, short, simulateAndSend, sleep, txUrl,
 } from './chain';
 import { PRESETS, buildCovenant, covenantFacts, type CovenantInput } from './covenant';
+import { covenantScore, covenantSummary } from './score';
 
 type Launch = { token: Address; curve: Address; configId: string; creator: Address; block: string; name?: string; symbol?: string; decimals?: number; status?: number; progressBps?: number; facts?: any; quoteReserve?: string; threshold?: string };
 type LogLine = { text: string; hash?: string; ok?: boolean };
@@ -33,6 +34,9 @@ export default function App() {
   const [launches, setLaunches] = useState<Launch[]>(() => load('launches', []));
   const [discovering, setDiscovering] = useState(false);
   const [stageFilter, setStageFilter] = useState<'all' | 'trading' | 'near' | 'ready' | 'migrated' | 'covenant'>('all');
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'new' | 'progress' | 'score'>('new');
+  const [copied, setCopied] = useState(false);
   const [watch, setWatch] = useState<string[]>(() => load('watch', []));
   const [selected, setSelected] = useState<Launch | null>(null);
   const [log, setLog] = useState<LogLine[]>(() => load('log', []));
@@ -353,6 +357,7 @@ export default function App() {
 
   const toggleWatch = (curve: string) => { const next = watch.includes(curve) ? watch.filter((c) => c !== curve) : [curve, ...watch]; setWatch(next); save('watch', next); };
   const filtered = launches.filter((l) => {
+    if (query) { const q = query.toLowerCase(); const hay = `${l.name ?? ''} ${l.symbol ?? ''} ${l.token} ${l.curve} ${l.creator} ${l.configId}`.toLowerCase(); if (!hay.includes(q)) return false; }
     if (stageFilter === 'all') return true;
     if (stageFilter === 'trading') return l.status === 1;
     if (stageFilter === 'near') return l.status === 1 && (l.progressBps ?? 0) >= 5000;
@@ -360,7 +365,9 @@ export default function App() {
     if (stageFilter === 'migrated') return l.status === 3;
     if (stageFilter === 'covenant') return !!l.facts?.hasCovenant;
     return true;
-  });
+  }).sort((a, b) => sortBy === 'progress' ? (b.progressBps ?? 0) - (a.progressBps ?? 0)
+    : sortBy === 'score' ? (b.facts ? covenantScore(b.facts).score : -1) - (a.facts ? covenantScore(a.facts).score : -1)
+    : Number(BigInt(b.block) - BigInt(a.block)));
   const creators = useMemo(() => {
     const map = new Map<string, { launches: number; migrated: number; covenant: number }>();
     for (const l of launches) {
@@ -411,6 +418,8 @@ export default function App() {
               <button key={f} className={`btn tiny ${stageFilter === f ? 'primary' : 'ghost'}`} onClick={() => setStageFilter(f)}>{f === 'near' ? 'Near graduation' : f === 'covenant' ? 'With covenant' : f[0].toUpperCase() + f.slice(1)}</button>
             ))}
             <button className="btn tiny ghost" onClick={discover} disabled={discovering}>Refresh from chain</button>
+            <input aria-label="Search launches" placeholder="Search name, symbol, token, creator, Config" value={query} onChange={(e) => setQuery(e.target.value)} style={{ minWidth: 240 }} />
+            <label className="sub">Sort <select aria-label="Sort launches" value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}><option value="new">Newest</option><option value="progress">Graduation progress</option><option value="score">Covenant Score</option></select></label>
           </div>
           <div className="launches">
             {filtered.map((l) => (
@@ -419,7 +428,7 @@ export default function App() {
                   <b>{l.symbol || short(l.token)}</b><span>{l.name || 'Token'} · Config {l.configId}</span>
                   <span>{l.status !== undefined ? STATUS[l.status] : 'Status unread'}{l.progressBps !== undefined && l.status !== 3 ? ` · graduation ${(l.progressBps / 100).toFixed(1)}%` : ''}</span>
                   {l.facts?.hasCovenant
-                    ? <span className="seal">Covenant · LP locked {fmt(l.facts.lpLockedPct)}% · LP vesting {fmt(l.facts.lpVestingPct)}% · team locked {fmt(l.facts.lockedPctOfSupply)}%</span>
+                    ? <span className="seal">Covenant Score {covenantScore(l.facts).score}/100 · LP locked {fmt(l.facts.lpLockedPct)}% · LP vesting {fmt(l.facts.lpVestingPct)}% · team locked {fmt(l.facts.lockedPctOfSupply)}%</span>
                     : <span className="seal plain">No covenant facts in Config</span>}
                   <span className="mono">curve {short(l.curve)} · creator {short(l.creator)}</span>
                 </button>
@@ -488,6 +497,7 @@ export default function App() {
                 <p className="logline">Curve sale <b>{fmt(Number(formatUnits(preview.built.saleAllocationRaw, 9)))} tokens</b> · team vesting escrow at graduation <b>{fmt(Number(formatUnits(preview.built.lockedBaseRaw, 9)))} tokens</b> to the creator, cliff then {cov.vestPeriods} periods</p>
                 <p className="logline">LP at migration: {cov.lp.partnerLocked + cov.lp.creatorLocked}% permanent lock, {cov.lp.partnerVesting + cov.lp.creatorVesting}% vesting, {cov.lp.partnerUnlocked}% unlocked to treasury</p>
                 <p className="logline">Fees: creator {cov.creatorSharePct}% of non-protocol, partner remainder to treasury {isAddress(treasury) ? short(treasury) : '(set treasury)'}. Config 6 is quarantined and never used. This Config is immutable once registered.</p>
+                <p className="logline"><b>Preview Covenant Score {covenantScore({ lpLockedPct: cov.lp.partnerLocked + cov.lp.creatorLocked, lpVestingPct: cov.lp.partnerVesting + cov.lp.creatorVesting, lpUnlockedPct: cov.lp.partnerUnlocked, lockedPctOfSupply: cov.lockedPct, creatorSharePct: cov.creatorSharePct, cliffFeeBps: cov.cliffFeeBps, migrationFeeBps: cov.migrationFeeBps, hasCovenant: true }).score}/100</b> before you sign. Buyers will see this exact score and its flags, read back from the immutable Config.</p>
               </>
             ) : <p className="logline bad">Not launchable yet: {preview.error}</p>}
           </div>
@@ -514,6 +524,9 @@ export default function App() {
                   <p className="logline">Team vesting escrow {fmt(Number(formatUnits(BigInt(String(facts.lockedTotal)), selected.decimals ?? 9)))} tokens ({fmt(facts.lockedPctOfSupply)}% of supply), created at graduation</p>
                   <p className="logline">Creator fee share {fmt(facts.creatorSharePct)}% of non-protocol · trading fee {facts.cliffFeeBps} bps · migration fee {facts.migrationFeeBps} bps</p>
                   <p className="logline">Partner recipient <a href={addrUrl(facts.partnerRecipient)} target="_blank" rel="noreferrer">{short(facts.partnerRecipient)}</a> · LP partner <a href={addrUrl(facts.lpPartner)} target="_blank" rel="noreferrer">{short(facts.lpPartner)}</a> · <a href={addrUrl(REGISTRY)} target="_blank" rel="noreferrer">Config registry</a></p>
+                  <p className="logline"><b>Covenant Score {covenantScore(facts).score}/100, {covenantScore(facts).grade}.</b> Transparent weights: LP permanent lock 40, LP vesting 20, team escrow 20, fee restraint 20. On-chain facts only, not a safety claim.</p>
+                  {covenantScore(facts).flags.length > 0 && <p className="logline bad">Flags: {covenantScore(facts).flags.join('; ')}</p>}
+                  <button className="btn tiny ghost" onClick={async () => { await navigator.clipboard.writeText(covenantSummary(selected.name || 'Token', selected.symbol || '', selected.configId, facts)); setCopied(true); }}>{copied ? 'Covenant card copied' : 'Copy covenant card'}</button>
                 </div>
               )}
               <div className="row">

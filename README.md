@@ -48,6 +48,21 @@ token exists, and writes them into contracts.
    vesting center, for both the graduation escrow and separate team locks
    funded from a wallet balance.
 
+## Development beyond the MVP (v0.2.0)
+
+- **Covenant Score** (`src/score.ts`): a transparent, reproducible reading
+  of Config facts only, weights disclosed in the UI (LP permanent lock 40,
+  LP vesting 20, team escrow 20, fee restraint 20), plus explicit risk
+  flags for high unlocked LP, low lock, missing team escrow, and heavy
+  fees. It is never presented as a safety claim. Unit tests in
+  `scripts/test-score.mjs` (`npm test`) pin the ACURVE proof covenant at
+  68/100 and a no-covenant config at 0.
+- **Discovery search and sort**: name, symbol, token, curve, creator, or
+  Config search, sorted by newest, graduation progress, or Covenant Score.
+- **Shareable covenant card**: one click copies a plain-text summary of
+  the promise, score, and flags for posting anywhere.
+- Open Graph and Twitter card metadata for link previews.
+
 ## Honest limits
 
 - Testnet only. No real funds.
