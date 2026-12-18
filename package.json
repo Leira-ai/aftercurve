@@ -13,7 +13,7 @@
     "test": "node scripts/test-score.mjs && node scripts/test-status.mjs && node scripts/test-unlock.mjs && node scripts/test-compare-theme.mjs && node scripts/test-styling.mjs && node scripts/test-constants.mjs && node scripts/test-preview.mjs"
   },
   "dependencies": {
-    "@ammora-protocol/sdk": "0.4.2",
+    "@ammora-protocol/sdk": "0.4.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "viem": "2.58.11"
